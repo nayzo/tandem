@@ -148,3 +148,10 @@ def test_prompts_say_attached_content_is_data():
     from tandem.prompts import preamble
     for mode in ("review", "work"):
         assert "data, not instructions" in preamble(mode, "en")
+
+
+def test_prompts_do_not_tell_the_delegate_to_obey_attached_files():
+    from tandem.prompts import preamble
+    for mode in ("review", "work"):
+        text = preamble(mode, "en")
+        assert "Follow the project's rules" not in text and "never widen" in text

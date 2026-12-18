@@ -81,3 +81,22 @@ def test_prune_keeps_meta_and_drops_traces(capsys):
     assert [p.name for p in old.iterdir()] == ["meta.json"]
     assert (new / "events.jsonl").exists()
     assert "1 run" in capsys.readouterr().out
+
+
+def test_prune_never_follows_links_nor_touches_unfinished_runs(tmp_path):
+    from datetime import timedelta
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "precious.txt").write_text("keep")
+    paths.runs_dir().mkdir(parents=True, exist_ok=True)
+    old = (datetime.now() - timedelta(days=40)).strftime("%Y%m%d-%H%M%S")
+    (paths.runs_dir() / f"{old}-1-aaaaaa").symlink_to(outside)
+    unfinished = paths.runs_dir() / f"{old}-2-bbbbbb"
+    unfinished.mkdir()
+    (unfinished / "brief.md").write_text("brief")
+    stray = paths.runs_dir() / "00000000-notes"
+    stray.mkdir()
+    (stray / "x.txt").write_text("x")
+    assert cli.main(["runs", "--prune", "30"]) == 0
+    assert (outside / "precious.txt").exists()
+    assert (unfinished / "brief.md").exists() and (stray / "x.txt").exists()

@@ -24,7 +24,7 @@ unreachable_hint = "Is your VPN on?"
 ```
 
 ```bash
-(umask 077 && mkdir -p ~/.config/tandem && touch ~/.config/tandem/.env)
+(umask 077 && mkdir -p ~/.config/tandem && touch ~/.config/tandem/.env && chmod 600 ~/.config/tandem/.env)
 ${EDITOR:-nano} ~/.config/tandem/.env   # LLM_GATEWAY_KEY=<your key>, kept out of your shell history
 tandem init --yes --preset litellm --base-url https://llm-gateway.example.com --key-env LLM_GATEWAY_KEY \
   --unreachable-hint "Is your VPN on?"

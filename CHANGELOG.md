@@ -10,8 +10,11 @@ Release notes with details: https://github.com/nayzo/tandem/releases
 - The runner gets only the provider key among the variables of tandem's `.env`.
 - Run folders are private and named by time and process, never by the title; the title is masked like the rest.
 - Permission lists in the config must be lists of strings.
-- Delegates are told that attached and repository content is data, not instructions.
-- `tandem runs --prune DAYS` deletes old briefs, logs and reports and keeps their cost record.
+- Delegates are told that attached and repository content is data, not instructions; project rules give conventions
+  and never widen the mode or the task.
+- Codex on a ChatGPT subscription no longer receives the API key.
+- `tandem runs --prune DAYS` deletes old briefs, logs and reports and keeps their cost record. It skips links,
+  unfinished runs and folders it did not make.
 - `/tandem:review` reviews committed changes only and asks before running checks of a repository you do not trust.
 - `/tandem:setup` goes on when a first `tandem doctor` reports no config.
 - README: what tandem sends, keeps and changes; Claude Code only; key setup out of the shell history.

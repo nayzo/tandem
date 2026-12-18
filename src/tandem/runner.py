@@ -103,7 +103,8 @@ def new_run_dir(title: str = "") -> Path:
 
 def runner_env(req: RunRequest) -> dict[str, str]:
     """The environment minus what tandem loaded from its .env, except the provider key the runner needs."""
-    keep = req.config.provider.key_env
+    subscription = req.runner == "codex" and req.config.codex.auth == "chatgpt"
+    keep = None if subscription else req.config.provider.key_env
     return {name: value for name, value in os.environ.items() if name not in config_module.ENV_FILE_NAMES or name == keep}
 
 

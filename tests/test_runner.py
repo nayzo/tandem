@@ -108,3 +108,15 @@ def test_review_runs_with_read_only_git_env(fake, tmp_path, monkeypatch):
     monkeypatch.setattr(runner.subprocess, "Popen", spy)
     runner.run(request(tmp_path), runner.new_run_dir("t"))
     assert seen["GIT_OPTIONAL_LOCKS"] == "0" and seen["GIT_CONFIG_VALUE_0"] == "false"
+
+
+def test_codex_on_subscription_never_gets_the_api_key(tmp_path, monkeypatch):
+    import dataclasses
+    from tandem import config as cfg_mod
+    cfg = load_config(None)
+    cfg = dataclasses.replace(cfg, provider=dataclasses.replace(cfg.provider, key_env="TANDEM_T_API"),
+                              codex=dataclasses.replace(cfg.codex, auth="chatgpt"))
+    monkeypatch.setenv("TANDEM_T_API", "k")
+    monkeypatch.setattr(cfg_mod, "ENV_FILE_NAMES", {"TANDEM_T_API"})
+    assert "TANDEM_T_API" not in runner.runner_env(request(tmp_path, config=cfg, runner="codex"))
+    assert "TANDEM_T_API" in runner.runner_env(request(tmp_path, config=cfg, runner="opencode"))

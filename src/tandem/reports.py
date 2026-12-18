@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import sys
 from collections import defaultdict
@@ -37,6 +38,16 @@ def _cost(value: float | None, billing: str | None = None) -> str:
     return "unknown" if value is None else f"{value:.4f}"
 
 
+RUN_NAME = re.compile(r"^\d{8}-\d{6}-[A-Za-z0-9-]+$")
+
+
+def _finished(run) -> bool:
+    try:
+        return bool(json.loads((run / "meta.json").read_text()).get("status"))
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
 def prune(days: int) -> int:
     """Delete everything but meta.json in runs older than `days`: costs and history stay, briefs and code do not."""
     if days < 0:
@@ -45,8 +56,12 @@ def prune(days: int) -> int:
     cutoff = (datetime.now() - timedelta(days=days)).strftime("%Y%m%d-%H%M%S")
     live = {entry.get("run_dir") for entry in budget.running()}
     pruned = 0
-    for run in sorted(paths.runs_dir().glob("*")) if paths.runs_dir().is_dir() else []:
-        if not run.is_dir() or run.name[:15] >= cutoff or str(run) in live:
+    root = paths.runs_dir()
+    for run in sorted(root.iterdir()) if root.is_dir() and not root.is_symlink() else []:
+        # Only real run folders tandem made, finished (their meta.json has a status), never through a link.
+        if run.is_symlink() or not run.is_dir() or not RUN_NAME.match(run.name) or run.name[:15] >= cutoff:
+            continue
+        if str(run) in live or not _finished(run):
             continue
         removed = False
         for item in run.iterdir():
