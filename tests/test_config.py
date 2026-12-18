@@ -140,3 +140,53 @@ def test_overlay_allow_without_common_model_allows_none(tmp_path):
     overlay.write_text('[models]\nallow = ["model-b"]\n')
     cfg = config_mod.load_config(repo)
     assert not cfg.is_allowed("model-a") and not cfg.is_allowed("model-b")
+
+
+def test_profile_runner_defaults_to_opencode():
+    cfg = load_config(None)
+    assert {p.runner for p in cfg.profiles.values()} == {"opencode"}
+
+
+def test_profile_runner_codex():
+    write_user_config('[profiles.code]\nrunner = "codex"\n')
+    assert load_config(None).profiles["code"].runner == "codex"
+
+
+def test_unknown_runner_is_config_error():
+    write_user_config('[profiles.code]\nrunner = "aider"\n')
+    with pytest.raises(ConfigError, match="profile code: runner"):
+        load_config(None)
+
+
+def test_codex_settings_defaults():
+    codex = load_config(None).codex
+    assert (codex.auth, codex.binary, codex.wire_api) == ("api", "codex", "responses")
+
+
+def test_codex_auth_invalid_is_config_error():
+    write_user_config('[runners.codex]\nauth = "token"\n')
+    with pytest.raises(ConfigError, match="runners.codex.auth"):
+        load_config(None)
+
+
+def test_chatgpt_auth_requires_pinned_model():
+    write_user_config('[runners.codex]\nauth = "chatgpt"\n[profiles.code]\nrunner = "codex"\nfamily = "pro"\n')
+    with pytest.raises(ConfigError, match="profile code"):
+        load_config(None)
+
+
+def test_chatgpt_auth_with_pinned_model_loads():
+    write_user_config('[runners.codex]\nauth = "chatgpt"\n[profiles.code]\nrunner = "codex"\nmodel = "gpt-x"\n')
+    assert load_config(None).profiles["code"].model == "gpt-x"
+
+
+def test_overlay_cannot_change_runner(tmp_path):
+    repo = git_repo(tmp_path / "shop")
+    overlay = config.config_dir_projects() / "shop.toml"
+    overlay.parent.mkdir(parents=True, exist_ok=True)
+    overlay.write_text('[profiles.code]\nrunner = "codex"\n[runners.codex]\nauth = "chatgpt"\n')
+    cfg = load_config(repo)
+    assert cfg.profiles["code"].runner == "opencode"
+    assert cfg.codex.auth == "api"
+    assert any("profiles.code.runner" in w for w in cfg.warnings)
+    assert any("runners.codex.auth" in w for w in cfg.warnings)

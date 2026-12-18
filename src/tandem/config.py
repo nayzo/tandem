@@ -25,6 +25,9 @@ PRESETS = ("litellm", "openrouter", "openai", "ollama", "custom")
 ON_MISSING = ("fallback", "fail")
 REPLACE_MARKER = "<!-- replace -->"
 NO_MODEL = "(no model allowed)"
+RUNNERS = ("opencode", "codex")
+CODEX_AUTH = ("api", "chatgpt")
+WIRE_APIS = ("responses", "chat")
 
 
 class ConfigError(Exception):
@@ -56,6 +59,14 @@ class Profile:
     max_tokens: int | None
     fallback: tuple[str, ...]
     on_missing: str
+    runner: str = "opencode"
+
+
+@dataclass(frozen=True)
+class CodexSettings:
+    auth: str = "api"
+    binary: str = "codex"
+    wire_api: str = "responses"
 
 
 @dataclass(frozen=True)
@@ -89,6 +100,7 @@ class Config:
     family_pattern: str
     permissions: PermissionSettings
     eco: EcoSettings
+    codex: CodexSettings = field(default_factory=CodexSettings)
     sources: dict[str, str] = field(default_factory=dict)
     warnings: tuple[str, ...] = ()
     project: str | None = None
@@ -296,6 +308,8 @@ def _narrow(user: dict[str, Any], overlay: dict[str, Any], warnings: list[str], 
                     sources[key] = "project-user"
                 else:
                     warnings.append(f"project overlay cannot raise {key} ({value} > {current})")
+            elif parts[2] == "runner":
+                warnings.append(f"project overlay cannot change {key} (choose the runner in your config), ignored")
             elif parts[2] in ("model", "family", "pick", "fallback", "on_missing", "description"):
                 # Still bounded by the allowlist and max_price at selection time.
                 profile[parts[2]] = value
@@ -306,7 +320,12 @@ def _narrow(user: dict[str, Any], overlay: dict[str, Any], warnings: list[str], 
             warnings.append(f"project overlay cannot set {key} (it may only narrow limits), ignored")
 
 
-def _profile(name: str, data: dict[str, Any], efforts: tuple[str, ...]) -> Profile:
+def _profile(name: str, data: dict[str, Any], efforts: tuple[str, ...], codex: CodexSettings) -> Profile:
+    runner = str(data.get("runner", "opencode"))
+    if runner not in RUNNERS:
+        raise ConfigError(f"profile {name}: runner must be one of {', '.join(RUNNERS)}")
+    if runner == "codex" and codex.auth == "chatgpt" and not data.get("model"):
+        raise ConfigError(f"profile {name}: with [runners.codex] auth = \"chatgpt\" there is no catalog, pin a model")
     effort = str(data.get("effort", "high"))
     if effort not in EFFORT_ORDER:
         raise ConfigError(f"profile {name}: unknown effort {effort!r}")
@@ -331,6 +350,7 @@ def _profile(name: str, data: dict[str, Any], efforts: tuple[str, ...]) -> Profi
             max_tokens=int(data["max_tokens"]) if data.get("max_tokens") is not None else None,
             fallback=tuple(str(item) for item in data.get("fallback", ())),
             on_missing=on_missing,
+            runner=runner,
         )
     except (TypeError, ValueError) as exc:
         raise ConfigError(f"profile {name}: {exc}") from exc
@@ -377,6 +397,17 @@ def load_config(project_dir: Path | None) -> Config:
     if not {"family", "version"} <= set(compiled.groupindex):
         raise ConfigError("family_pattern needs the named groups 'family' and 'version'")
 
+    runners = data.get("runners", {}).get("codex", {})
+    codex = CodexSettings(
+        auth=str(runners.get("auth", "api")),
+        binary=str(runners.get("binary", "codex")),
+        wire_api=str(runners.get("wire_api", "responses")),
+    )
+    if codex.auth not in CODEX_AUTH:
+        raise ConfigError(f"runners.codex.auth must be one of {', '.join(CODEX_AUTH)}")
+    if codex.wire_api not in WIRE_APIS:
+        raise ConfigError(f"runners.codex.wire_api must be one of {', '.join(WIRE_APIS)}")
+
     return Config(
         provider=Provider(
             preset=str(provider.get("preset", "custom")),
@@ -384,7 +415,7 @@ def load_config(project_dir: Path | None) -> Config:
             key_env=provider.get("key_env") or None,
             unreachable_hint=provider.get("unreachable_hint") or None,
         ),
-        profiles={name: _profile(name, values, efforts) for name, values in data.get("profiles", {}).items()},
+        profiles={name: _profile(name, values, efforts, codex) for name, values in data.get("profiles", {}).items()},
         allow=tuple(models.get("allow", ())),
         deny=tuple(models.get("deny", ())),
         efforts=efforts,
@@ -406,6 +437,7 @@ def load_config(project_dir: Path | None) -> Config:
             min_reset_minutes=int(eco.get("min_reset_minutes", 30)),
             max_age_hours=int(eco.get("max_age_hours", 6)),
         ),
+        codex=codex,
         sources=sources,
         warnings=tuple(warnings),
         project=project,
