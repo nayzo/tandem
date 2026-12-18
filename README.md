@@ -175,10 +175,11 @@ flowchart LR
   attaches the notes it needs with `--attach`.
 - Every report ends with "To remember": durable facts the delegate learned. Claude verifies them and writes only those
   worth keeping. A delegate never edits the memory.
-- `tandem memory audit` (and `tandem doctor`), run in a project, checks its memory without any model: an index too
+- `tandem memory audit`, run in a project, checks its memory without any model (`tandem doctor` runs the quick part): an index too
   long or too heavy (Claude Code loads only its start, and it travels with every delegation), notes it names that are
   gone, notes it no longer names, broken `[[links]]`, project notes whose latest date is old, notes with close
-  descriptions, lines copied from a `CLAUDE.md`, long notes. Limits are in `[memory]`.
+  descriptions, lines copied from the project's `CLAUDE.md` or `AGENTS.md` or your own `CLAUDE.md`, long notes, unreadable
+  notes. Limits are in `[memory]`.
 - `/tandem:memory` goes further: a delegate reads every note and proposes merges, contradictions to settle, stale
   facts and cuts; Claude checks them and applies only what you approve, after a backup. The index stays fast with
   one short line per note saying when to read it; a few headings by topic help, sub-folders do not.

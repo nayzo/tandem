@@ -115,3 +115,44 @@ def test_audit_command_without_memory(tmp_path, capsys):
     from tandem import cli
     assert cli.main(["memory", "audit", "--dir", str(tmp_path)]) == 0
     assert "no Claude memory" in capsys.readouterr().out
+
+
+def test_invalid_dates_and_unreadable_notes_never_stop_the_audit(tmp_path):
+    index = make(tmp_path, "- [P](p.md) : h\n- [L](locked.md) : h\n",
+                 {"p.md": note("p", "P", "Typo 2026-12-32, real date 2026-01-05.", kind="project", modified="x"),
+                  "locked.md": "secret"})
+    (tmp_path / "memory" / "locked.md").chmod(0)
+    (tmp_path / "memory" / "dangling.md").symlink_to(tmp_path / "nowhere.md")
+    try:
+        report = memory.check(index, MemorySettings())
+    finally:
+        (tmp_path / "memory" / "locked.md").chmod(0o600)
+    assert ("p.md", "2026-01-05") in report.stale
+    assert {name for name, _ in report.unreadable} == {"locked.md", "dangling.md"}
+
+
+def test_link_forms_and_code_are_not_broken_links(tmp_path):
+    body = "See [[b|the B note]], [[b#why]] and `[[example]]`.\n\n```\n[[also-example]]\n```\n"
+    index = make(tmp_path, "- [A](a.md) : h\n- [B](b.md) : h\n", {"a.md": note("a", "A", body), "b.md": note("b", "B", "x")})
+    assert memory.check(index, MemorySettings()).broken_links == []
+
+
+def test_frontmatter_variants(tmp_path):
+    head = "---\nname: p\ndescription: >-\n  Folded description\n  on two lines\nmetadata:\n  type: project # tracked\n---\n\n"
+    index = make(tmp_path, "- [P](p.md) : h\n", {"p.md": head + "State on 2026-01-01."})
+    from datetime import date
+    report = memory.check(index, MemorySettings(), today=date(2026, 12, 18))
+    assert report.stale == [("p.md", "2026-01-01")]
+    assert memory._front((tmp_path / "memory" / "p.md").read_text())[0]["description"] == "Folded description on two lines"
+
+
+def test_quick_check_skips_pairwise_comparisons(tmp_path):
+    index = make(tmp_path, "- [A](a.md) : h\n- [B](b.md) : h\n",
+                 {"a.md": note("a", "Same words here", "x"), "b.md": note("b", "Same words here", "y")})
+    assert memory.check(index, MemorySettings(), deep=False).similar == []
+    assert memory.check(index, MemorySettings()).similar == [("a.md", "b.md")]
+
+
+def test_memory_command_backs_up_safely():
+    text = (Path(__file__).parent.parent / "commands" / "memory.md").read_text()
+    assert '"' in text.split("tar czf", 1)[1].split("\n", 1)[0] and "%H%M%S" in text and "--attach" in text

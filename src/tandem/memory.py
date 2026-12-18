@@ -17,7 +17,8 @@ from tandem.config import MemorySettings
 LINK = re.compile(r"\]\(([^)\s]+\.md)\)")
 WIKI = re.compile(r"\[\[([^\]\n]+)\]\]")
 DATE = re.compile(r"\b(20\d\d-[01]\d-[0-3]\d)\b")
-FIELD = re.compile(r"^\s*(description|type)\s*:\s*(.*)$", re.M)
+FIELD = re.compile(r"^(\s*)(description|type|modified)\s*:\s*(.*)$")
+CODE = re.compile(r"```.*?```|`[^`\n]*`", re.S)
 REPEAT_MIN = 40  # shorter lines are too common to mean a copied rule
 REPEAT_RATIO = 0.9
 
@@ -36,6 +37,7 @@ class Report:
     stale: list[tuple[str, str]] = field(default_factory=list)
     similar: list[tuple[str, str]] = field(default_factory=list)
     repeated: list[tuple[str, str]] = field(default_factory=list)
+    unreadable: list[tuple[str, str]] = field(default_factory=list)
 
 
 def _kb(size: int) -> int:
@@ -49,9 +51,47 @@ def _front(text: str) -> tuple[dict[str, str], str]:
     end = text.find("\n---", 3)
     if end < 0:
         return {}, text
-    head = text[3:end]
-    fields = {key: value.strip().strip('"\'') for key, value in FIELD.findall(head)}
+    lines = text[3:end].splitlines()
+    fields: dict[str, str] = {}
+    for i, line in enumerate(lines):
+        match = FIELD.match(line)
+        if not match:
+            continue
+        indent, key, value = match.groups()
+        value = re.sub(r"\s+#.*$", "", value).strip() if not value.lstrip().startswith(('"', "'")) else value.strip()
+        if value in (">", ">-", "|", "|-", ""):  # a folded or literal block: the indented lines that follow
+            block = []
+            for nxt in lines[i + 1:]:
+                if nxt.strip() and len(nxt) - len(nxt.lstrip()) > len(indent):
+                    block.append(nxt.strip())
+                else:
+                    break
+            value = " ".join(block)
+        fields.setdefault(key, value.strip('"\''))
     return fields, text[end + 4:]
+
+
+def _valid_dates(text: str) -> list[str]:
+    found = []
+    for value in DATE.findall(text):
+        try:
+            date.fromisoformat(value)
+        except ValueError:
+            continue
+        found.append(value)
+    return found
+
+
+def _read(note: Path) -> tuple[str | None, str | None]:
+    """The note's text, and a problem to report: unreadable files are skipped, never fatal."""
+    try:
+        raw = note.read_bytes()
+    except OSError as exc:
+        return None, exc.strerror or "unreadable"
+    try:
+        return raw.decode("utf-8"), None
+    except UnicodeDecodeError:
+        return raw.decode("utf-8", errors="replace"), "not UTF-8, read with replacement characters"
 
 
 def _norm(line: str) -> str:
@@ -69,7 +109,9 @@ def _rule_lines(rules: list[Path]) -> list[tuple[str, str]]:
     return found
 
 
-def check(index: Path, settings: MemorySettings, rules: list[Path] | None = None, today: date | None = None) -> Report:
+def check(index: Path, settings: MemorySettings, rules: list[Path] | None = None, today: date | None = None,
+          deep: bool = True) -> Report:
+    """Every check; `deep=False` (tandem doctor) skips the pairwise comparisons, which grow with the square of the notes."""
     text = index.read_text(errors="replace")
     folder = index.parent
     linked = [m for m in LINK.findall(text) if "://" not in m and not m.startswith("/")]
@@ -80,21 +122,26 @@ def check(index: Path, settings: MemorySettings, rules: list[Path] | None = None
     report.orphans = [p.name for p in notes if p.name not in named]
     names = {p.stem for p in notes}
     cutoff = (today or date.today()) - timedelta(days=settings.stale_days)
-    rule_lines = _rule_lines(rules or [])
+    rule_lines = _rule_lines(rules or []) if deep else []
     described: list[tuple[str, str]] = []
     for note in notes:
-        size = note.stat().st_size
-        if size > settings.note_kb * 1024:
-            report.large.append((note.name, _kb(size)))
-        text = note.read_text(errors="replace")
+        text, problem = _read(note)
+        if problem:
+            report.unreadable.append((note.name, problem))
+        if text is None:
+            continue
+        if len(text.encode()) > settings.note_kb * 1024:
+            report.large.append((note.name, _kb(len(text.encode()))))
         fields, body = _front(text)
         if len(text.splitlines()) > settings.note_lines:
             report.long.append((note.name, len(text.splitlines())))
-        for target in dict.fromkeys(WIKI.findall(body)):
-            if target.strip() not in names:
-                report.broken_links.append((note.name, target.strip()))
+        for target in dict.fromkeys(WIKI.findall(CODE.sub("", body))):
+            name = re.split(r"[|#]", target, maxsplit=1)[0].strip()
+            if name and name not in names:
+                report.broken_links.append((note.name, name))
         if fields.get("type") == "project":
-            dates = DATE.findall(text)
+            stated = _valid_dates(fields.get("modified", ""))
+            dates = stated or _valid_dates(text)
             if dates and date.fromisoformat(max(dates)) < cutoff:
                 report.stale.append((note.name, max(dates)))
         if fields.get("description"):
@@ -105,9 +152,10 @@ def check(index: Path, settings: MemorySettings, rules: list[Path] | None = None
                 if SequenceMatcher(None, line, rule).quick_ratio() >= REPEAT_RATIO
                 and SequenceMatcher(None, line, rule).ratio() >= REPEAT_RATIO):
             report.repeated.append((note.name, source))
-    for i, (first, a) in enumerate(described):
+    for i, (first, a) in enumerate(described if deep else []):
         for second, b in described[i + 1:]:
-            if SequenceMatcher(None, a, b).ratio() >= settings.similar:
+            matcher = SequenceMatcher(None, a, b)
+            if matcher.real_quick_ratio() >= settings.similar and matcher.ratio() >= settings.similar:
                 report.similar.append((first, second))
     return report
 
@@ -125,7 +173,8 @@ def warnings(report: Report, settings: MemorySettings) -> list[str]:
     found += [f"{name} weighs {kb} KB (limit {settings.note_kb} KB): consider splitting it" for name, kb in report.large]
     found += [f"{name} has {n} lines (limit {settings.note_lines}): keep the current state, drop the history"
               for name, n in report.long]
-    found += [f"{name} links [[{target}]], which is not a note here" for name, target in report.broken_links]
+    found += [f"{name} could not be read fully: {why}" for name, why in report.unreadable]
+    found += [f"{name} links [[{target}]], which is not a note of this memory" for name, target in report.broken_links]
     found += [f"{name} is a project note last dated {when}: check it is still current" for name, when in report.stale]
     found += [f"{first} and {second} have close descriptions: they may say the same thing"
               for first, second in report.similar]
