@@ -13,7 +13,7 @@ from tandem import http, probe
 from tandem.catalog import Catalog, ProviderAuthError, ProviderUnreachable, load_catalog
 from tandem.config import Config
 from tandem.opencode_config import AGENTS
-from tandem.selection import SelectionError, choose, proposals
+from tandem.selection import SelectionError, choose, is_subscription, proposals
 
 MIN_OPENCODE = (1, 19)
 
@@ -57,13 +57,40 @@ def _price(value: float | None) -> str:
     return "?" if value is None else f"{value:g}"
 
 
+def codex_check(config: Config) -> int:
+    """Codex section: binary, version, and the ChatGPT login when a subscription is used. Returns the problems."""
+    _section("Codex")
+    binary = shutil.which(config.codex.binary)
+    if binary is None:
+        print(f"  {config.codex.binary} not found: install Codex CLI or set [runners.codex] binary")
+        return 1
+    try:
+        version = subprocess.run([binary, "--version"], capture_output=True, text=True, timeout=20).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        version = "?"
+    print(f"  {version or '?'}, auth {config.codex.auth}")
+    if config.codex.auth != "chatgpt":
+        return 0
+    try:
+        logged = subprocess.run([binary, "login", "status"], capture_output=True, text=True, timeout=20).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        logged = False
+    if not logged:
+        print("  not logged in: run `codex login` with your ChatGPT account")
+    return 0 if logged else 1
+
+
 def run(config: Config, probe_model: str | None = None) -> int:
     problems = 0
+    if any(p.runner == "codex" for p in config.profiles.values()):
+        problems += codex_check(config)
     _section("OpenCode")
     version = opencode_version()
+    uses_opencode = any(p.runner == "opencode" for p in config.profiles.values())
     if version is None:
-        print("  not found: install OpenCode (https://opencode.ai) and put `opencode` on PATH")
-        problems += 1
+        print("  not found: install OpenCode (https://opencode.ai) and put `opencode` on PATH"
+              + ("" if uses_opencode else " (no profile uses it)"))
+        problems += 1 if uses_opencode else 0
     else:
         ok = version[:2] >= MIN_OPENCODE
         print(f"  version {'.'.join(map(str, version))}" + ("" if ok else f" (tandem needs {'.'.join(map(str, MIN_OPENCODE))} or later)"))
@@ -95,6 +122,10 @@ def run(config: Config, probe_model: str | None = None) -> int:
     if catalog is not None:
         _section("Profiles")
         for name in config.profiles:
+            if is_subscription(config, config.profiles[name]):
+                print(f"  {name:<9} {config.profiles[name].model}, effort {config.profiles[name].effort}, "
+                      f"by subscription (Codex, ChatGPT login)")
+                continue
             try:
                 choice = choose(config, name, catalog, remember=False)
                 notes = f" ({'; '.join(choice.notes)})" if choice.notes else ""

@@ -52,3 +52,47 @@ def test_probe_records_refused_effort(monkeypatch):
     results = probe.run(cfg(), "vendor-6.2-pro")
     assert results["max"] is False and results["high"] is True
     assert probe.load()["vendor-6.2-pro"]["max"] is False
+
+
+FAKES = __import__("pathlib").Path(__file__).parent / "fakes"
+ALL_PINNED = "".join(f'[profiles.{n}]\nmodel = "vendor-6.2-pro"\n' for n in ("explore", "code", "critical"))
+BASE = '[provider]\npreset = "litellm"\nbase_url = "https://gateway.example.test"\n'
+
+
+def test_doctor_reports_missing_codex(offline, capsys):
+    text = BASE + ALL_PINNED + '[profiles.review]\nmodel = "vendor-6.2-pro"\nrunner = "codex"\n[runners.codex]\nbinary = "codex-not-installed"\n'
+    assert doctor.run(cfg(text)) == 1
+    out = capsys.readouterr().out
+    assert "Codex" in out and "codex-not-installed" in out and "1 problem" in out
+
+
+def test_doctor_codex_version(offline, capsys, monkeypatch):
+    monkeypatch.setenv("PATH", f"{FAKES}:{__import__('os').environ['PATH']}")
+    text = BASE + ALL_PINNED + '[profiles.review]\nmodel = "vendor-6.2-pro"\nrunner = "codex"\n'
+    assert doctor.run(cfg(text)) == 0
+    assert "codex-cli 9.9.9" in capsys.readouterr().out
+
+
+def test_doctor_chatgpt_login_checked(offline, capsys, monkeypatch):
+    monkeypatch.setenv("PATH", f"{FAKES}:{__import__('os').environ['PATH']}")
+    monkeypatch.setenv("FAKE_CODEX_LOGGED_IN", "0")
+    text = (BASE + ALL_PINNED + '[profiles.review]\nmodel = "gpt-x"\nrunner = "codex"\n'
+            '[runners.codex]\nauth = "chatgpt"\n')
+    assert doctor.run(cfg(text)) == 1
+    out = capsys.readouterr().out
+    assert "codex login" in out
+    assert "gpt-x" in out and "subscription" in out
+
+
+def test_doctor_no_codex_section_without_codex_profiles(offline, capsys):
+    doctor.run(cfg(BASE + ALL_PINNED + '[profiles.review]\nmodel = "vendor-6.2-pro"\n'))
+    assert "Codex" not in capsys.readouterr().out
+
+
+def test_doctor_opencode_optional_when_unused(offline, capsys, monkeypatch):
+    monkeypatch.setenv("PATH", f"{FAKES}:{__import__('os').environ['PATH']}")
+    monkeypatch.setattr(doctor, "opencode_version", lambda: None)
+    text = BASE + "".join(f'[profiles.{n}]\nmodel = "vendor-6.2-pro"\nrunner = "codex"\n'
+                          for n in ("explore", "code", "critical", "review"))
+    assert doctor.run(cfg(text)) == 0
+    assert "no profile uses it" in capsys.readouterr().out
