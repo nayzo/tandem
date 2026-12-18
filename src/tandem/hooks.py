@@ -147,6 +147,7 @@ def session_start() -> int:
     try:
         sys.stdin.read()
         from tandem import install
+        install.harden_commands()
         root = install.plugin_root()
         if root is not None:
             install.refresh_statusline(root)

@@ -92,7 +92,8 @@ tandem doctor                                            # checks OpenCode, the 
 ```
 
 Use one install for Claude: with the plugin, do not also run `tandem init --hooks` (`tandem doctor` warns when both
-are there). The package alone in your terminal next to the plugin is fine.
+are there). The package alone in your terminal next to the plugin is fine. Before removing the plugin, run
+`tandem uninstall` to give your own status line back.
 
 ### Status line and economy mode
 
@@ -109,7 +110,7 @@ how to delegate.
 | Command | What it does |
 | --- | --- |
 | `/tandem:setup`, `/tandem:doctor`, `/tandem:cost`, `/tandem:eco` | the plugin's commands, inside Claude Code |
-| `tandem init` / `uninstall` | write your config from the provider's catalog, link the Claude skill, optional hooks (`--statusline` for the status line alone) |
+| `tandem init` / `uninstall` | write your config from the provider's catalog, link the Claude skill, optional hooks (`--statusline`: the status line without the hooks) |
 | `tandem doctor [--probe MODEL]` | check everything; list models, prices, what each profile resolves to, proposals |
 | `tandem models sync` | refresh the catalog now (it refreshes itself every 24 h) and list proposals |
 | `tandem delegate ...` | run one delegation (used by Claude) |

@@ -255,3 +255,110 @@ def test_session_start_refreshes_in_plugin_mode(isolated_home, plugin, monkeypat
     lines = capsys.readouterr().out.strip().splitlines()
     assert len(lines) == 1 and json.loads(lines[0])["systemMessage"]
     assert str(plugin) in settings_data(isolated_home)["statusLine"]["command"]
+
+
+def test_package_hook_commands_ignore_the_current_directory(monkeypatch):
+    monkeypatch.delenv("TANDEM_PLUGIN_ROOT", raising=False)
+    monkeypatch.delenv("CLAUDE_PLUGIN_ROOT", raising=False)
+    assert " -P -m tandem hook statusline" in install.hook_command("statusline")
+
+
+def test_harden_adds_isolation_to_old_package_commands(isolated_home):
+    old = "/opt/py/bin/python -m tandem hook statusline --wrap 'python3 mine.py'"
+    hook = "/opt/py/bin/python -m tandem hook prompt-submit"
+    write_settings(isolated_home, {"statusLine": {"type": "command", "command": old},
+                                   "hooks": {"UserPromptSubmit": [{"hooks": [{"type": "command", "command": hook}]}]}})
+    assert install.harden_commands() is True
+    data = settings_data(isolated_home)
+    assert data["statusLine"]["command"] == "/opt/py/bin/python -P -m tandem hook statusline --wrap 'python3 mine.py'"
+    assert data["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"] == "/opt/py/bin/python -P -m tandem hook prompt-submit"
+    assert install.harden_commands() is False
+
+
+def test_is_tandem_only_matches_tandem_shapes():
+    assert install.is_tandem("/p/python -P -m tandem hook statusline")
+    assert install.is_tandem("'/a b/bin/tandem' hook statusline --wrap 'x'")
+    assert not install.is_tandem("echo 'tandem hook statusline'")
+    assert not install.is_tandem("my-tandem hook statusline")
+
+
+def test_refresh_with_hook_in_the_plugin_path(isolated_home, monkeypatch, tmp_path):
+    root = tmp_path / "my hook plugins" / "tandem" / "0.3.1"
+    (root / "bin").mkdir(parents=True)
+    (root / "bin" / "tandem").write_text("")
+    old = "'/x/my hook plugins/tandem/0.3.0/bin/tandem' hook statusline --wrap 'python3 m.py'"
+    write_settings(isolated_home, {"statusLine": {"type": "command", "command": old}})
+    assert install.refresh_statusline(root) is True
+    assert settings_data(isolated_home)["statusLine"]["command"] == f"'{root}/bin/tandem' hook statusline --wrap 'python3 m.py'"
+
+
+def test_init_relinks_a_dangling_legacy_skill_link(provider, isolated_home, monkeypatch, tmp_path):
+    monkeypatch.delenv("TANDEM_PLUGIN_ROOT", raising=False)
+    link = Path(isolated_home) / ".claude/skills/tandem"
+    link.parent.mkdir(parents=True)
+    link.symlink_to(tmp_path / "gone" / "tandem" / "assets" / "skill")
+    install._save_record({"skill_link": str(link)})
+    assert run_init() == 0
+    assert link.resolve() == install.skill_source().resolve()
+
+
+def test_uninstall_keeps_a_personal_link_to_another_assets_skill(isolated_home, tmp_path):
+    mine = tmp_path / "mine" / "assets" / "skill"
+    mine.mkdir(parents=True)
+    link = install.claude_dir() / "skills" / "tandem"
+    link.parent.mkdir(parents=True)
+    link.symlink_to(mine)
+    install._save_record({"skill_link": str(link), "skill_target": str(tmp_path / "other")})
+    install.uninstall()
+    assert link.is_symlink()
+
+
+def test_leftovers_see_a_link_to_another_tandem_copy(isolated_home, tmp_path):
+    other = tmp_path / "site-packages" / "tandem" / "assets" / "skills" / "tandem"
+    other.mkdir(parents=True)
+    link = install.claude_dir() / "skills" / "tandem"
+    link.parent.mkdir(parents=True)
+    link.symlink_to(other)
+    install._save_record({"skill_link": str(link), "skill_target": str(other)})
+    assert install.init_leftovers() == [f"skill link {link}"]
+
+
+def test_uninstall_backs_up_and_leaves_link_on_invalid_settings(provider, isolated_home, monkeypatch):
+    monkeypatch.delenv("TANDEM_PLUGIN_ROOT", raising=False)
+    assert run_init("--hooks") == 0
+    settings = Path(isolated_home) / ".claude/settings.json"
+    settings.write_text("{")
+    assert install.uninstall() != 0
+    assert (Path(isolated_home) / ".claude/skills/tandem").is_symlink() and settings.read_text() == "{"
+
+
+def test_uninstall_restores_with_a_backup(provider, isolated_home, monkeypatch):
+    monkeypatch.delenv("TANDEM_PLUGIN_ROOT", raising=False)
+    assert run_init("--hooks") == 0
+    settings = Path(isolated_home) / ".claude/settings.json"
+    for old in settings.parent.glob("settings.json.bak.*"):
+        old.unlink()
+    assert install.uninstall() == 0
+    assert list(settings.parent.glob("settings.json.bak.*"))
+
+
+def test_uninstall_keeps_a_personal_command_mentioning_tandem_hook(provider, isolated_home, monkeypatch):
+    monkeypatch.delenv("TANDEM_PLUGIN_ROOT", raising=False)
+    assert run_init("--hooks") == 0
+    settings = Path(isolated_home) / ".claude/settings.json"
+    data = json.loads(settings.read_text())
+    data["statusLine"] = {"type": "command", "command": "my-line --label 'tandem hook statusline'"}
+    settings.write_text(json.dumps(data))
+    install.uninstall()
+    assert json.loads(settings.read_text())["statusLine"]["command"].startswith("my-line")
+
+
+def test_statusline_setup_refreshes_an_old_plugin_path(provider, isolated_home, plugin):
+    write_settings(isolated_home, {"statusLine": {"type": "command", "command": "'/old/bin/tandem' hook statusline"}})
+    assert run_init("--statusline") == 0
+    assert str(plugin) in settings_data(isolated_home)["statusLine"]["command"]
+
+
+def test_claude_config_dir_is_honoured(monkeypatch, tmp_path):
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "profile"))
+    assert install.claude_dir() == tmp_path / "profile"

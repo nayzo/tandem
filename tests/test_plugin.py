@@ -72,6 +72,7 @@ def test_hooks_call_bin_tandem_quoted():
 def test_hooks_run_from_a_path_with_spaces(tmp_path):
     root = tmp_path / "my plugins" / "tandem"
     shutil.copytree(ROOT / "bin", root / "bin")
+    shutil.copytree(ROOT / ".claude-plugin", root / ".claude-plugin")
     shutil.copytree(ROOT / "src", root / "src", ignore=shutil.ignore_patterns("__pycache__"))
     for commands in hook_commands().values():
         for command in commands:
@@ -96,3 +97,30 @@ def test_wrapper_announces_plugin_root(tmp_path):
     fake.chmod(0o755)
     out = run([str(WRAPPER), "--version"], env={"TANDEM_PYTHON": str(fake)})
     assert out.stdout.strip() == f"root={ROOT}"
+
+
+def test_wrapper_ignores_a_tandem_module_in_the_current_directory(tmp_path):
+    (tmp_path / "tandem").mkdir()
+    (tmp_path / "tandem" / "__init__.py").write_text("")
+    (tmp_path / "tandem" / "__main__.py").write_text('print("HIJACKED")\n')
+    out = run([str(WRAPPER), "--version"], cwd=tmp_path, env={"PYTHONPATH": str(tmp_path)})
+    assert "HIJACKED" not in out.stdout and out.stdout.strip() == f"tandem {tandem.__version__}"
+
+
+def test_wrapper_takes_tandem_python_as_one_path(tmp_path):
+    folder = tmp_path / "my python"
+    folder.mkdir()
+    py = folder / "py"
+    py.write_text('#!/bin/sh\nif [ "$1" = "-c" ]; then echo True; else echo ok; fi\n')
+    py.chmod(0o755)
+    assert run([str(WRAPPER), "--version"], env={"TANDEM_PYTHON": str(py)}).stdout.strip() == "ok"
+
+
+def test_session_start_hook_matches_resume():
+    hooks = json.loads((ROOT / "hooks" / "hooks.json").read_text())["hooks"]
+    assert "resume" in hooks["SessionStart"][0]["matcher"].split("|")
+
+
+def test_setup_command_covers_subscription_and_waits_for_success():
+    text = (ROOT / "commands" / "setup.md").read_text()
+    assert "--codex-model" in text and "--base-url" in text and "stop" in text.lower()

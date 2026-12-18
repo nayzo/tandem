@@ -32,19 +32,52 @@ PRESET_DEFAULTS = {
 }
 PROFILE_ORDER = ("explore", "code", "review", "critical")
 TAG = "tandem hook"
-_TANDEM_COMMAND = re.compile(r"(tandem|bin/tandem')\s+hook\s")
+HOOK_NAMES = ("statusline", "session-start", "prompt-submit")
+
+
+def _words(command: str) -> list[str]:
+    try:
+        return shlex.split(command)
+    except ValueError:
+        return []
+
+
+def _first_word(command: str) -> tuple[str, str]:
+    """The program of a shell command as written, and the rest kept byte for byte."""
+    command = command.lstrip()
+    if command[:1] in ("'", '"'):
+        end = command.find(command[0], 1)
+        if end > 0:
+            return command[: end + 1], command[end + 1:]
+    parts = command.split(None, 1)
+    return (parts[0], command[len(parts[0]):]) if parts else ("", "")
+
+
+def _python_form(words: list[str]) -> list[str] | None:
+    """For `python [-P] -m tandem hook NAME ...`, the words after the program; None for another shape."""
+    rest = words[1:]
+    if rest[:1] == ["-P"]:
+        rest = rest[1:]
+    return rest if rest[:2] == ["-m", "tandem"] else None
 
 
 def is_tandem(command: str) -> bool:
-    """A settings command installed by tandem, the plugin's quoted path included."""
-    return bool(_TANDEM_COMMAND.search(command))
+    """A settings command installed by tandem: the package's `python -m tandem hook` or the plugin's bin/tandem."""
+    words = _words(command)
+    if not words:
+        return False
+    if words[0].endswith("/bin/tandem"):
+        return len(words) > 2 and words[1] == "hook" and words[2] in HOOK_NAMES
+    rest = _python_form(words)
+    return rest is not None and len(rest) > 3 and rest[2] == "hook" and rest[3] in HOOK_NAMES
 
 
 def claude_dir() -> Path:
-    return Path.home() / ".claude"
+    custom = os.environ.get("CLAUDE_CONFIG_DIR")
+    return Path(custom).expanduser() if custom else Path.home() / ".claude"
 
 
-LEGACY_SKILL_DIRS = ("assets/skill",)  # where 0.2.x linked the skill from
+LEGACY_SKILL_SUFFIX = "tandem/assets/skill"  # where 0.2.x linked the skill from
 
 
 def skill_source() -> Path:
@@ -52,9 +85,18 @@ def skill_source() -> Path:
     return Path(str(resources.files("tandem").joinpath("assets/skills/tandem")))
 
 
-def _is_tandem_skill(target: Path) -> bool:
-    resolved = target.resolve()
-    return resolved == skill_source().resolve() or any(resolved.as_posix().endswith("/" + d) for d in LEGACY_SKILL_DIRS)
+def _is_tandem_skill(link: Path, record: dict | None = None) -> bool:
+    """The link points at tandem's skill: this copy, the copy recorded by init, or a 0.2.x copy (even gone)."""
+    if not link.is_symlink():
+        return False
+    raw = os.path.join(os.path.dirname(link), os.readlink(link))
+    resolved = Path(os.path.normpath(raw))
+    if link.resolve() == skill_source().resolve():
+        return True
+    recorded = (record or {}).get("skill_target")
+    if recorded:
+        return resolved == Path(recorded) or link.resolve() == Path(recorded).resolve()
+    return resolved.as_posix().rstrip("/").endswith("/" + LEGACY_SKILL_SUFFIX)
 
 
 def plugin_root() -> Path | None:
@@ -68,7 +110,8 @@ def plugin_root() -> Path | None:
 
 def hook_command(name: str, wrap: str | None = None) -> str:
     root = plugin_root()
-    program = f"{shlex.quote(str(root / 'bin' / 'tandem'))}" if root else f"{shlex.quote(sys.executable)} -m tandem"
+    # -P: never import a `tandem` from the directory the hook runs in (the user's project).
+    program = f"{shlex.quote(str(root / 'bin' / 'tandem'))}" if root else f"{shlex.quote(sys.executable)} -P -m tandem"
     command = f"{program} hook {name}"
     return command + (f" --wrap {shlex.quote(wrap)}" if wrap else "")
 
@@ -147,9 +190,12 @@ def _save_record(record: dict) -> None:
 def link_skill(record: dict) -> str:
     target = claude_dir() / "skills" / "tandem"
     source = skill_source()
+    record["skill_target"] = str(source.resolve())
     if target.is_symlink() and target.resolve() == source.resolve():
         record["skill_link"] = str(target)
         return f"skill already linked: {target}"
+    if target.is_symlink() and _is_tandem_skill(target, {k: v for k, v in _record().items() if k == "skill_target"}):
+        target.unlink()  # an older tandem's link, possibly dangling after an upgrade
     if target.exists() or target.is_symlink():
         return f"skipped the skill: {target} already exists and is not tandem's"
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -199,6 +245,9 @@ def install_statusline(record: dict) -> list[str]:
     settings_file, settings, messages = _load_settings()
     if settings is None:
         return messages
+    root = plugin_root()
+    if root is not None and is_tandem(str((settings.get("statusLine") or {}).get("command", ""))):
+        return ["status line updated to this plugin version"] if refresh_statusline(root) else ["status line already set"]
     messages = _backup(settings_file)
     messages += _set_statusline(settings, record)
     _write_settings(settings_file, settings)
@@ -214,20 +263,54 @@ def refresh_statusline(root: Path) -> bool:
     command = str(status.get("command", ""))
     if not is_tandem(command):
         return False
-    try:
-        first = shlex.split(command)[0]
-    except (ValueError, IndexError):
-        return False
+    first, rest = _first_word(command)
+    program = (_words(first) or [""])[0]
     current = str(root / "bin" / "tandem")
-    if not first.endswith("/bin/tandem") or first == current:
-        return False
-    head = command.split(" hook ", 1)
-    if len(head) != 2:
+    if not program.endswith("/bin/tandem") or program == current:
         return False
     _backup(settings_file)
-    status["command"] = f"{shlex.quote(current)} hook {head[1]}"
+    status["command"] = shlex.quote(current) + rest
     _write_settings(settings_file, settings)
     return True
+
+
+def _hardened(command: str) -> str | None:
+    """`python -m tandem hook` installed by 0.2.x, with -P added; None when nothing to change."""
+    words = _words(command)
+    if not is_tandem(command) or words[0].endswith("/bin/tandem") or words[1:2] == ["-P"]:
+        return None
+    first, rest = _first_word(command)
+    return f"{first} -P{rest}"
+
+
+def harden_commands() -> bool:
+    """Add -P to tandem's package-mode commands written by older versions (status line and hooks)."""
+    settings_file, settings, _ = _load_settings()
+    if not settings:
+        return False
+    targets = []
+    if isinstance(settings.get("statusLine"), dict):
+        targets.append(settings["statusLine"])
+    hooks = settings.get("hooks") if isinstance(settings.get("hooks"), dict) else {}
+    for entries in hooks.values():
+        for entry in entries if isinstance(entries, list) else []:
+            targets += [h for h in entry.get("hooks", []) if isinstance(h, dict)]
+    changed = False
+    for target in targets:
+        new = _hardened(str(target.get("command", "")))
+        if new:
+            if not changed:
+                _backup(settings_file)
+            target["command"] = new
+            changed = True
+    if changed:
+        _write_settings(settings_file, settings)
+        record = _record()
+        for added in (record.get("hooks") or {}).get("added", []):
+            added["command"] = _hardened(added["command"]) or added["command"]
+        if record:
+            _save_record(record)
+    return changed
 
 
 def plugin_installed() -> bool:
@@ -247,7 +330,7 @@ def init_leftovers() -> list[str]:
     record = _record()
     found = []
     link = record.get("skill_link")
-    if link and Path(link).is_symlink() and _is_tandem_skill(Path(link)):
+    if link and _is_tandem_skill(Path(link), record):
         found.append(f"skill link {link}")
     _, settings, _ = _load_settings()
     hooks = (settings or {}).get("hooks") if isinstance((settings or {}).get("hooks"), dict) else {}
@@ -410,17 +493,20 @@ def init(preset: str | None, base_url: str | None, key_env: str | None, language
 
 def uninstall() -> int:
     record = _record()
+    changes = record.get("hooks")
+    settings_file, settings, problems = _load_settings()
+    if changes and settings is None:
+        print(f"tandem: {problems[0]}: fix it, then run uninstall again (nothing was changed)", file=sys.stderr)
+        return 1
     link = record.get("skill_link")
     if link and Path(link).is_symlink():
-        if _is_tandem_skill(Path(link)):
+        if _is_tandem_skill(Path(link), record):
             Path(link).unlink()
             print(f"removed {link}")
         else:
             print(f"kept {link}: it no longer points to tandem's skill")
-    changes = record.get("hooks")
-    settings_file = claude_dir() / "settings.json"
     if changes and settings_file.exists():
-        settings = json.loads(settings_file.read_text())
+        _backup(settings_file)
         if changes.get("statusline") is not None and is_tandem(str((settings.get("statusLine") or {}).get("command", ""))):
             previous = changes["statusline"].get("previous")
             if previous:
@@ -443,7 +529,7 @@ def uninstall() -> int:
             print(f"{added['event']} hook removed")
         if settings.get("hooks") == {}:
             del settings["hooks"]
-        settings_file.write_text(json.dumps(settings, indent=2) + "\n")
+        _write_settings(settings_file, settings)
     (paths.state_dir() / "installed.json").unlink(missing_ok=True)
     print(f"kept your config ({user_config_file()}) and run history ({paths.runs_dir()}): delete them by hand if you want")
     return 0

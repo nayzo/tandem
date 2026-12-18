@@ -13,11 +13,21 @@ root=$(cd "$(dirname "$self")/.." && pwd -P)
 # tandem runs as the Claude Code plugin: the plugin provides the skill and hooks, init only sets the status line.
 [ -f "$root/.claude-plugin/plugin.json" ] && export TANDEM_PLUGIN_ROOT="$root"
 
-for py in ${TANDEM_PYTHON:-python3.13 python3.12 python3.11 python3}; do
-    if command -v "$py" >/dev/null 2>&1 &&
-        [ "$("$py" -c 'import sys; print(sys.version_info >= (3, 11))' 2>/dev/null)" = "True" ]; then
-        PYTHONPATH="$root/src${PYTHONPATH:+:$PYTHONPATH}" exec "$py" -m tandem "$@"
+run() {
+    if command -v "$1" >/dev/null 2>&1 &&
+        [ "$("$1" -c 'import sys; print(sys.version_info >= (3, 11))' 2>/dev/null)" = "True" ]; then
+        py=$1
+        shift
+        # -P and a PYTHONPATH of our own: never import a `tandem` from the current directory or the environment.
+        PYTHONPATH="$root/src" exec "$py" -P -m tandem "$@"
     fi
-done
+}
+if [ -n "${TANDEM_PYTHON:-}" ]; then
+    run "$TANDEM_PYTHON" "$@"
+else
+    for candidate in python3.13 python3.12 python3.11 python3; do
+        run "$candidate" "$@"
+    done
+fi
 echo "tandem: needs Python 3.11 or newer on PATH (or set TANDEM_PYTHON)" >&2
 exit 2
