@@ -17,7 +17,7 @@ Release notes with details: https://github.com/nayzo/tandem/releases
   unfinished runs and folders it did not make.
 - `/tandem:review` reviews committed changes only and asks before running checks of a repository you do not trust.
 - `/tandem:setup` goes on when a first `tandem doctor` reports no config.
-- README: what tandem sends, keeps and changes; Claude Code only; key setup out of the shell history.
+- README: quick start with the plugin install at the top; what tandem sends, keeps and changes; Claude Code only; key setup out of the shell history.
 - `SECURITY.md` and this changelog.
 
 ## 0.3.1

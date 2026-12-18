@@ -7,6 +7,17 @@ Claude is good at deciding and expensive at reading. tandem lets Claude hand a b
 diff, map unfamiliar code, write tests in a worktree, give a second opinion) to a model of your provider, then read a
 short report and decide. Claude keeps the last word; the delegate never commits.
 
+**Quick start**, in Claude Code (needs Python 3.11+ and [OpenCode](https://opencode.ai) or
+[Codex CLI](https://github.com/openai/codex)):
+
+```text
+/plugin marketplace add nayzo/tandem
+/plugin install tandem@tandem
+/tandem:setup
+```
+
+Then ask Claude to "review this branch with tandem", or run `/tandem:review`. Details in [Install](#install).
+
 ## How it works
 
 ```mermaid
