@@ -45,3 +45,73 @@ def test_large_note_warns(tmp_path):
     index = make(tmp_path, "- [A](a.md) : hook\n", {"a.md": "x" * 3000})
     settings = MemorySettings(note_kb=2)
     assert memory.check(index, settings).large == [("a.md", 3)]
+
+
+def note(name, description, body, kind="feedback", modified="2026-12-01"):
+    return (f"---\nname: {name}\ndescription: \"{description}\"\nmetadata:\n  type: {kind}\n  modified: {modified}\n---\n\n"
+            + body)
+
+
+def test_broken_wiki_links(tmp_path):
+    index = make(tmp_path, "- [A](a.md) : h\n- [B](b.md) : h\n",
+                 {"a.md": note("a", "A", "See [[b]] and [[gone]]."), "b.md": note("b", "B", "x")})
+    report = memory.check(index, MemorySettings())
+    assert report.broken_links == [("a.md", "gone")]
+    assert any("[[gone]]" in w for w in memory.warnings(report, MemorySettings()))
+
+
+def test_stale_project_notes(tmp_path):
+    from datetime import date
+    index = make(tmp_path, "- [P](p.md) : h\n- [F](f.md) : h\n- [N](n.md) : h\n",
+                 {"p.md": note("p", "P", "State on 2026-10-01: open.", kind="project", modified="2026-10-02"),
+                  "f.md": note("f", "F", "Said on 2026-01-01.", kind="feedback", modified="2026-01-01"),
+                  "n.md": note("n", "N", "Decided 2026-12-10.", kind="project", modified="2026-12-10")})
+    report = memory.check(index, MemorySettings(), today=date(2026, 12, 18))
+    assert report.stale == [("p.md", "2026-10-02")]  # feedback notes never go stale, recent projects neither
+
+
+def test_similar_descriptions_flag_duplicates(tmp_path):
+    index = make(tmp_path, "- [A](a.md) : h\n- [B](b.md) : h\n- [C](c.md) : h\n",
+                 {"a.md": note("a", "Read before opening a PR or declaring it reviewed", "x"),
+                  "b.md": note("b", "Read before opening a PR or declaring an implementation reviewed", "y"),
+                  "c.md": note("c", "Twipe reader integration evidence", "z")})
+    report = memory.check(index, MemorySettings())
+    assert report.similar == [("a.md", "b.md")]
+
+
+def test_lines_repeated_from_rules(tmp_path):
+    rule = "Never run git add -A or git add . in a worktree: add explicit paths and check git status."
+    rules = tmp_path / "CLAUDE.md"
+    rules.write_text("# Rules\n\n- " + rule + "\n")
+    index = make(tmp_path, "- [A](a.md) : h\n", {"a.md": note("a", "A", rule.replace("Never", "never") + "\n\nOwn detail.")})
+    report = memory.check(index, MemorySettings(), rules=[rules])
+    assert report.repeated == [("a.md", "CLAUDE.md")]
+
+
+def test_long_notes_in_lines(tmp_path):
+    index = make(tmp_path, "- [A](a.md) : h\n", {"a.md": note("a", "A", "line\n" * 50)})
+    report = memory.check(index, MemorySettings(note_lines=40))
+    assert report.long == [("a.md", 58)]
+
+
+def test_audit_command_prints_every_check(tmp_path, monkeypatch, capsys):
+    from tandem import cli
+    import subprocess
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
+    import re as _re
+    folder = tmp_path / "claude" / "projects" / _re.sub(r"[^A-Za-z0-9]", "-", str(repo.resolve())) / "memory"
+    folder.mkdir(parents=True)
+    (folder / "MEMORY.md").write_text("- [A](a.md) : h\n")
+    (folder / "a.md").write_text(note("a", "A", "See [[nowhere]]."))
+    assert cli.main(["memory", "audit", "--dir", str(repo)]) == 0
+    out = capsys.readouterr().out
+    assert "[[nowhere]]" in out and "1 notes" in out
+
+
+def test_audit_command_without_memory(tmp_path, capsys):
+    from tandem import cli
+    assert cli.main(["memory", "audit", "--dir", str(tmp_path)]) == 0
+    assert "no Claude memory" in capsys.readouterr().out

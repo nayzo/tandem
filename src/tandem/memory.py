@@ -8,11 +8,18 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from datetime import date, timedelta
+from difflib import SequenceMatcher
 from pathlib import Path
 
 from tandem.config import MemorySettings
 
 LINK = re.compile(r"\]\(([^)\s]+\.md)\)")
+WIKI = re.compile(r"\[\[([^\]\n]+)\]\]")
+DATE = re.compile(r"\b(20\d\d-[01]\d-[0-3]\d)\b")
+FIELD = re.compile(r"^\s*(description|type)\s*:\s*(.*)$", re.M)
+REPEAT_MIN = 40  # shorter lines are too common to mean a copied rule
+REPEAT_RATIO = 0.9
 
 
 @dataclass
@@ -24,13 +31,45 @@ class Report:
     missing: list[str] = field(default_factory=list)
     orphans: list[str] = field(default_factory=list)
     large: list[tuple[str, int]] = field(default_factory=list)
+    long: list[tuple[str, int]] = field(default_factory=list)
+    broken_links: list[tuple[str, str]] = field(default_factory=list)
+    stale: list[tuple[str, str]] = field(default_factory=list)
+    similar: list[tuple[str, str]] = field(default_factory=list)
+    repeated: list[tuple[str, str]] = field(default_factory=list)
 
 
 def _kb(size: int) -> int:
     return (size + 1023) // 1024
 
 
-def check(index: Path, settings: MemorySettings) -> Report:
+def _front(text: str) -> tuple[dict[str, str], str]:
+    """Frontmatter fields we use (description, type) and the body; tolerant of notes without frontmatter."""
+    if not text.startswith("---"):
+        return {}, text
+    end = text.find("\n---", 3)
+    if end < 0:
+        return {}, text
+    head = text[3:end]
+    fields = {key: value.strip().strip('"\'') for key, value in FIELD.findall(head)}
+    return fields, text[end + 4:]
+
+
+def _norm(line: str) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", line.lower()).strip()
+
+
+def _rule_lines(rules: list[Path]) -> list[tuple[str, str]]:
+    found = []
+    for path in rules:
+        try:
+            text = path.read_text(errors="replace")
+        except OSError:
+            continue
+        found += [(path.name, n) for n in map(_norm, text.splitlines()) if len(n) >= REPEAT_MIN]
+    return found
+
+
+def check(index: Path, settings: MemorySettings, rules: list[Path] | None = None, today: date | None = None) -> Report:
     text = index.read_text(errors="replace")
     folder = index.parent
     linked = [m for m in LINK.findall(text) if "://" not in m and not m.startswith("/")]
@@ -39,10 +78,37 @@ def check(index: Path, settings: MemorySettings) -> Report:
     report.missing = [name for name in dict.fromkeys(linked) if not (folder / name).is_file()]
     named = {Path(name).name for name in linked}
     report.orphans = [p.name for p in notes if p.name not in named]
+    names = {p.stem for p in notes}
+    cutoff = (today or date.today()) - timedelta(days=settings.stale_days)
+    rule_lines = _rule_lines(rules or [])
+    described: list[tuple[str, str]] = []
     for note in notes:
         size = note.stat().st_size
         if size > settings.note_kb * 1024:
             report.large.append((note.name, _kb(size)))
+        text = note.read_text(errors="replace")
+        fields, body = _front(text)
+        if len(text.splitlines()) > settings.note_lines:
+            report.long.append((note.name, len(text.splitlines())))
+        for target in dict.fromkeys(WIKI.findall(body)):
+            if target.strip() not in names:
+                report.broken_links.append((note.name, target.strip()))
+        if fields.get("type") == "project":
+            dates = DATE.findall(text)
+            if dates and date.fromisoformat(max(dates)) < cutoff:
+                report.stale.append((note.name, max(dates)))
+        if fields.get("description"):
+            described.append((note.name, fields["description"].lower()))
+        for source in dict.fromkeys(
+                source for line in map(_norm, body.splitlines()) if len(line) >= REPEAT_MIN
+                for source, rule in rule_lines
+                if SequenceMatcher(None, line, rule).quick_ratio() >= REPEAT_RATIO
+                and SequenceMatcher(None, line, rule).ratio() >= REPEAT_RATIO):
+            report.repeated.append((note.name, source))
+    for i, (first, a) in enumerate(described):
+        for second, b in described[i + 1:]:
+            if SequenceMatcher(None, a, b).ratio() >= settings.similar:
+                report.similar.append((first, second))
     return report
 
 
@@ -57,4 +123,37 @@ def warnings(report: Report, settings: MemorySettings) -> list[str]:
     found += [f"index names {name}, which does not exist" for name in report.missing]
     found += [f"{name} is not in the index: Claude will not find it" for name in report.orphans]
     found += [f"{name} weighs {kb} KB (limit {settings.note_kb} KB): consider splitting it" for name, kb in report.large]
+    found += [f"{name} has {n} lines (limit {settings.note_lines}): keep the current state, drop the history"
+              for name, n in report.long]
+    found += [f"{name} links [[{target}]], which is not a note here" for name, target in report.broken_links]
+    found += [f"{name} is a project note last dated {when}: check it is still current" for name, when in report.stale]
+    found += [f"{first} and {second} have close descriptions: they may say the same thing"
+              for first, second in report.similar]
+    found += [f"{name} repeats lines of {source}: keep only what is specific to the note"
+              for name, source in report.repeated]
     return found
+
+
+def rule_files(project_dir: Path) -> list[Path]:
+    """The rule files a note should not repeat: the project's CLAUDE.md and AGENTS.md, and the user's CLAUDE.md."""
+    from tandem import paths
+    from tandem.config import main_checkout
+    root = main_checkout(project_dir)
+    return [p for p in (root / "CLAUDE.md", root / "AGENTS.md", paths.claude_dir() / "CLAUDE.md") if p.is_file()]
+
+
+def audit(project_dir: Path, settings: MemorySettings) -> int:
+    """`tandem memory audit`: every mechanical check, for the project's memory and against its CLAUDE.md files."""
+    from tandem.context import claude_memory_index
+    index = claude_memory_index(project_dir)
+    if index is None:
+        print(f"no Claude memory for {project_dir}")
+        return 0
+    report = check(index, settings, rules=rule_files(project_dir))
+    print(f"{index}: {report.lines} lines, {_kb(report.size)} KB, {report.notes} notes")
+    found = warnings(report, settings)
+    for warning in found:
+        print(f"  WARNING {warning}")
+    if not found:
+        print("  no problem found by the mechanical checks; contradictions and outdated facts need /tandem:memory")
+    return 0

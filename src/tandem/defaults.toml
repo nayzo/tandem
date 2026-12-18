@@ -57,6 +57,9 @@ always_attach = []
 index_lines = 150
 index_kb = 20
 note_kb = 12
+note_lines = 40
+stale_days = 30
+similar = 0.75
 
 [eco]
 five_hour = 75.0

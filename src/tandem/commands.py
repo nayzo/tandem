@@ -20,6 +20,19 @@ def _delegate(args: argparse.Namespace) -> int:
     return delegate.handle(args)
 
 
+def _memory_configure(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("action", choices=("audit",))
+    parser.add_argument("--dir", type=Path, default=Path.cwd(), help="project (default: current directory)")
+
+
+@command("memory", "memory audit: mechanical checks of Claude's memory for a project", _memory_configure)
+def _memory(args: argparse.Namespace) -> int:
+    from tandem import memory
+    from tandem.config import load_config
+    project_dir = args.dir.expanduser().resolve()
+    return memory.audit(project_dir, load_config(project_dir).memory)
+
+
 def _eco_configure(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("action", nargs="?", choices=("status", "on", "off", "auto"), default="status")
     parser.add_argument("hours", nargs="?", type=float, help="with `on`: how long (default 5)")

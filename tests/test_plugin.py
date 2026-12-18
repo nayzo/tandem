@@ -46,7 +46,7 @@ def manifest(name):
 
 
 def test_plugin_version_matches_package():
-    assert manifest("plugin.json")["version"] == tandem.__version__ == "0.3.2"
+    assert manifest("plugin.json")["version"] == tandem.__version__ == "0.3.3"
 
 
 def test_plugin_paths_exist():
@@ -155,3 +155,9 @@ def test_prompts_do_not_tell_the_delegate_to_obey_attached_files():
     for mode in ("review", "work"):
         text = preamble(mode, "en")
         assert "Follow the project's rules" not in text and "never widen" in text
+
+
+def test_memory_command_never_edits_without_approval():
+    text = (ROOT / "commands" / "memory.md").read_text()
+    assert "tandem memory audit" in text and "--mode review" in text
+    assert "approval" in text.lower() and "backup" in text.lower()

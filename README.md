@@ -87,7 +87,7 @@ In Claude Code:
 ```
 
 The plugin brings the skill, the economy hooks, the `tandem` command (Claude runs it from its own folder with your
-Python) and `/tandem:setup`, `/tandem:review`, `/tandem:doctor`, `/tandem:cost`, `/tandem:eco`. `/tandem:review` cross-reviews
+Python) and `/tandem:setup`, `/tandem:review`, `/tandem:memory`, `/tandem:doctor`, `/tandem:cost`, `/tandem:eco`. `/tandem:review` cross-reviews
 your branch before a pull request: a delegate reviews the whole diff while Claude checks the risky parts, then Claude
 gives one verdict. `/tandem:setup` checks your machine,
 writes your config on first use and installs the status line, the one thing a plugin cannot set itself. Put your
@@ -126,11 +126,12 @@ how to delegate.
 
 | Command | What it does |
 | --- | --- |
-| `/tandem:setup`, `/tandem:review [base]`, `/tandem:doctor`, `/tandem:cost`, `/tandem:eco` | the plugin's commands, inside Claude Code |
+| `/tandem:setup`, `/tandem:review [base]`, `/tandem:memory`, `/tandem:doctor`, `/tandem:cost`, `/tandem:eco` | the plugin's commands, inside Claude Code |
 | `tandem init` / `uninstall` | write your config from the provider's catalog, link the Claude skill, optional hooks (`--statusline`: the status line without the hooks) |
 | `tandem doctor [--probe MODEL]` | check everything; list models, prices, what each profile resolves to, proposals |
 | `tandem models sync` | refresh the catalog now (it refreshes itself every 24 h) and list proposals |
 | `tandem delegate ...` | run one delegation (used by Claude) |
+| `tandem memory audit` | mechanical checks of Claude's memory for the project |
 | `tandem runs [--prune DAYS]`, `tandem cost [--month]` | history and estimated cost by model and profile; `--prune` deletes old briefs, logs and reports and keeps their cost record |
 | `tandem config show [--profiles]` | effective configuration and where each value comes from |
 | `tandem configure` | change profiles and Codex settings interactively, with the choices that fit your machine |
@@ -174,9 +175,13 @@ flowchart LR
   attaches the notes it needs with `--attach`.
 - Every report ends with "To remember": durable facts the delegate learned. Claude verifies them and writes only those
   worth keeping. A delegate never edits the memory.
-- `tandem doctor`, run in a project, checks its memory: an index too long or too heavy (Claude Code loads only its
-  start, and it travels with every delegation), notes it names that are gone, notes it no longer names, and very
-  long notes. Limits are in `[memory]`.
+- `tandem memory audit` (and `tandem doctor`), run in a project, checks its memory without any model: an index too
+  long or too heavy (Claude Code loads only its start, and it travels with every delegation), notes it names that are
+  gone, notes it no longer names, broken `[[links]]`, project notes whose latest date is old, notes with close
+  descriptions, lines copied from a `CLAUDE.md`, long notes. Limits are in `[memory]`.
+- `/tandem:memory` goes further: a delegate reads every note and proposes merges, contradictions to settle, stale
+  facts and cuts; Claude checks them and applies only what you approve, after a backup. The index stays fast with
+  one short line per note saying when to read it; a few headings by topic help, sub-folders do not.
 
 ## Configuration
 

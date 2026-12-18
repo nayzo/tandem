@@ -2,6 +2,14 @@
 
 Release notes with details: https://github.com/nayzo/tandem/releases
 
+## 0.3.3
+
+- `tandem memory audit`: broken `[[links]]`, stale project notes, close descriptions, lines copied from a CLAUDE.md
+  and long notes, on top of the index checks (also in `tandem doctor`). New `[memory]` limits: `note_lines`,
+  `stale_days`, `similar`.
+- `/tandem:memory`: delegated audit of every note, checked by Claude, applied only with your approval and after a
+  backup.
+
 ## 0.3.2
 
 - Review mode reads only this project's Claude memory, never another project's, and honours `CLAUDE_CONFIG_DIR`.

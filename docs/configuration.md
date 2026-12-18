@@ -174,13 +174,16 @@ max_tokens = 400000
 
 ### `[memory]`
 
-Limits of the memory check in `tandem doctor`. Warnings only: they never block a delegation.
+Limits of the memory checks in `tandem doctor` and `tandem memory audit`. Warnings only: they never block a delegation.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `index_lines` | `150` | lines of `MEMORY.md` before a warning (Claude Code loads only its start) |
 | `index_kb` | `20` | size of `MEMORY.md` before a warning (it is loaded every session and sent with every delegation) |
 | `note_kb` | `12` | size of one note before a warning |
+| `note_lines` | `40` | lines of one note before a warning (it usually mixes several facts or keeps history) |
+| `stale_days` | `30` | age of the latest date in a `project` note before it is flagged as maybe out of date |
+| `similar` | `0.75` | similarity of two descriptions (0 to 1) from which the notes may say the same thing |
 
 ### `[eco]`
 

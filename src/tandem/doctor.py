@@ -84,7 +84,7 @@ def memory_check(config: Config, project_dir: Path | None) -> None:
     if index is None:
         return
     _section("Memory")
-    report = memory.check(index, config.memory)
+    report = memory.check(index, config.memory, rules=memory.rule_files(project_dir))
     print(f"  {index}: {report.lines} lines, {(report.size + 1023) // 1024} KB, {report.notes} notes")
     for warning in memory.warnings(report, config.memory):
         print(f"  WARNING {warning}")

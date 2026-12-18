@@ -87,6 +87,9 @@ class MemorySettings:
     index_lines: int = 150  # Claude Code loads only the start of MEMORY.md: past this, warn
     index_kb: int = 20
     note_kb: int = 12
+    note_lines: int = 40  # a note longer than this usually mixes several facts or keeps history
+    stale_days: int = 30  # a project note whose latest date is older than this may be out of date
+    similar: float = 0.75  # description similarity from which two notes may say the same thing
 
 
 @dataclass(frozen=True)
@@ -462,6 +465,9 @@ def load_config(project_dir: Path | None) -> Config:
                 index_lines=int(mem.get("index_lines", 150)),
                 index_kb=int(mem.get("index_kb", 20)),
                 note_kb=int(mem.get("note_kb", 12)),
+                note_lines=int(mem.get("note_lines", 40)),
+                stale_days=int(mem.get("stale_days", 30)),
+                similar=float(mem.get("similar", 0.75)),
             ),
             always_attach=tuple(str(p) for p in context.get("always_attach", ())),
             codex=codex,
