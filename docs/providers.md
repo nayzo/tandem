@@ -44,6 +44,27 @@ tandem init --yes --preset openrouter --key-env OPENROUTER_API_KEY
 
 OpenRouter ids look like `acme/acme-4.1-fast`; the default `family_pattern` ignores the `acme/` prefix.
 
+## Codex with a ChatGPT subscription
+
+No API key and no provider needed: install Codex CLI, run `codex login`, then in your config:
+
+```toml
+[runners.codex]
+auth = "chatgpt"
+
+[profiles.review]
+runner = "codex"
+model = "a-model-id"   # one your subscription offers
+```
+
+Profiles left on OpenCode still use the `[provider]`. `tandem doctor` checks the Codex binary and the login.
+
+## Codex through your provider
+
+With `auth = "api"` (the default) Codex uses the `[provider]` and its key, read from the variable named by
+`key_env`; prices come from the catalog as for OpenCode. Codex speaks the Responses API by default: if your gateway
+answers 404 on `/v1/responses`, set `wire_api = "chat"` in `[runners.codex]`.
+
 ## Local models with Ollama
 
 ```bash

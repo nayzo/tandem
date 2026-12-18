@@ -1,6 +1,7 @@
 <p align="center"><img src="docs/assets/banner.svg" alt="tandem: Claude Code orchestrates. Other models do the bounded work." width="820"></p>
 
-Claude Code orchestrates, other models do bounded work through [OpenCode](https://opencode.ai), within budgets you set.
+Claude Code orchestrates, other models do bounded work through [OpenCode](https://opencode.ai) or
+[Codex CLI](https://github.com/openai/codex), within budgets you set.
 
 Claude is good at deciding and expensive at reading. tandem lets Claude hand a bounded, token-heavy task (review a large
 diff, map unfamiliar code, write tests in a worktree, give a second opinion) to a model of your provider, then read a
@@ -14,13 +15,13 @@ sequenceDiagram
     actor You
     participant C as Claude Code
     participant T as tandem
-    participant O as OpenCode
+    participant O as OpenCode or Codex
     participant M as Model of your provider
     You->>C: "review this branch"
     C->>C: decides it is worth delegating, writes a brief
     C->>T: tandem delegate --mode review --profile review
     T->>T: checks, picks model and effort, reserves budget
-    T->>O: opencode run with a per-run config
+    T->>O: opencode run or codex exec, per-run config
     loop until done, timeout or token cap
         O->>M: prompt and tool results
         M-->>O: reads, greps, git diff...
@@ -43,7 +44,7 @@ flowchart LR
     C --> D{budget and<br/>max_parallel}
     D -->|over the hard limit| Y[refused, exit 1]
     D --> E[reserve the worst case]
-    E --> F[run OpenCode<br/>review: read-only<br/>work: worktree only]
+    E --> F[run OpenCode or Codex<br/>review: read-only<br/>work: worktree only]
     F --> G[report, real cost,<br/>reservation released]
 ```
 
@@ -56,8 +57,12 @@ flowchart LR
 
 ## Install
 
-Requirements: Python 3.11+, macOS or Linux, [OpenCode](https://opencode.ai) 1.19+, Claude Code, an API key for an
-OpenAI-compatible provider (a LiteLLM gateway, OpenRouter, OpenAI, a local Ollama...).
+Requirements: Python 3.11+, macOS or Linux, Claude Code, and at least one runner:
+
+- [OpenCode](https://opencode.ai) 1.19+ with an API key for an OpenAI-compatible provider (a LiteLLM gateway,
+  OpenRouter, OpenAI, a local Ollama...);
+- or [Codex CLI](https://github.com/openai/codex), with the same kind of provider or your ChatGPT subscription
+  (`codex login`). Set `runner = "codex"` on the profiles that should use it.
 
 ```bash
 uv tool install git+https://github.com/nayzo/tandem     # or: pipx install git+https://github.com/nayzo/tandem
@@ -83,6 +88,22 @@ Claude when and how to delegate.
 | `tandem runs`, `tandem cost [--month]` | history and estimated cost by model and profile |
 | `tandem config show [--profiles]` | effective configuration and where each value comes from |
 | `tandem eco on/off/auto` | economy mode: Claude delegates more when its own quota runs low |
+
+## OpenCode or Codex
+
+Each profile names its runner; you can mix them (OpenCode for reviews, Codex for work in a worktree...).
+
+```mermaid
+flowchart LR
+    P[profile] -->|runner = opencode| O[OpenCode<br/>permission rules<br/>reads limited to the project]
+    P -->|runner = codex| C[Codex CLI<br/>OS sandbox<br/>no network, no writes in review]
+    O --> K[your provider<br/>API key, priced]
+    C --> K
+    C -->|auth = chatgpt| S[your ChatGPT subscription<br/>tokens counted, no price]
+```
+
+OpenCode limits what the delegate reads; Codex's sandbox is stronger on writes and network but lets it read any file
+your user can. See [docs/security.md](docs/security.md).
 
 ## Configuration
 

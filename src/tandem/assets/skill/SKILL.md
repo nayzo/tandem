@@ -1,6 +1,6 @@
 ---
 name: tandem
-description: Delegate a bounded, token-heavy task to another model through tandem and OpenCode while Claude stays the orchestrator. Use it on your own initiative when a task mostly means reading a lot (exploring an unfamiliar area of a codebase, reviewing a pull request or a large diff, auditing a module, digging through logs, comparing options, getting an independent second opinion) or writing mechanical code in a dedicated git worktree (tests, repetitive refactors). Also use it when the user says "delegate", "ask the other model", "tandem". Do not use it for decisions, for tasks Claude can finish in a few reads, for anything touching production, secrets or personal data, or for final commits. Reserved to Claude Code: a delegate must never use this skill.
+description: Delegate a bounded, token-heavy task to another model through tandem (OpenCode or Codex CLI) while Claude stays the orchestrator. Use it on your own initiative when a task mostly means reading a lot (exploring an unfamiliar area of a codebase, reviewing a pull request or a large diff, auditing a module, digging through logs, comparing options, getting an independent second opinion) or writing mechanical code in a dedicated git worktree (tests, repetitive refactors). Also use it when the user says "delegate", "ask the other model", "tandem". Do not use it for decisions, for tasks Claude can finish in a few reads, for anything touching production, secrets or personal data, or for final commits. Reserved to Claude Code: a delegate must never use this skill.
 ---
 
 # Delegating with tandem (Claude stays the orchestrator)
@@ -31,6 +31,9 @@ the developer's allowlists.
 - `work`: edits, only in a linked git worktree (tandem refuses the main checkout). Shell allowed for the work (tests,
   build, `git add`, `git diff`), never commit, push, reset, network, inline code, secrets or a nested delegation. This
   is not a sandbox: a project script can do anything. The real guarantee is Claude reviewing the whole diff.
+- A profile with `runner = "codex"` runs in Codex's OS sandbox instead: no writes at all in review, writes only in the
+  worktree in work mode, no network, and no `git add` (its changes stay unstaged, review them the same way). Codex
+  can read any file of the user: do not use it where local files hold secrets the provider must not see.
 
 ## When to delegate
 

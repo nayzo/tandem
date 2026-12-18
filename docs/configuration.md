@@ -107,6 +107,7 @@ The four default profiles are `explore`, `code`, `review` and `critical`; you ca
 | `max_tokens` | stop the delegation above this many tokens (status `budget`) |
 | `fallback` | model ids or families tried in order when the main choice is unavailable |
 | `on_missing` | `fallback` (default) or `fail` when a pinned model disappears |
+| `runner` | `opencode` (default) or `codex`; set in your config only, a project overlay cannot change it |
 
 **How a family follows the provider.** The first time, a family resolves to its newest version, and tandem keeps
 that model's prices as the profile's reference. Later, a version is adopted by itself only if it costs no more (input
@@ -117,6 +118,31 @@ to its `fallback` list. Families named in `fallback` have no reference: they tak
 
 **Efforts.** When a model is known to refuse an effort (`tandem doctor --probe MODEL`), tandem uses the next lower
 allowed one and says so. A model without reasoning gets no effort.
+
+### `[runners.codex]`
+
+Used by profiles with `runner = "codex"`.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `auth` | `"api"` | `api`: the `[provider]` above, its key and catalog prices; `chatgpt`: your `codex login` |
+| `binary` | `"codex"` | the Codex executable, a name on PATH or a path |
+| `wire_api` | `"responses"` | `chat` for a gateway that does not offer the Responses API |
+
+With `auth = "chatgpt"` there is no catalog: every Codex profile must pin `model`, and runs are counted in tokens only
+(`daily_tokens`, `max_tokens`); `tandem cost` shows them as `subscription`. Codex reports its tokens at the end of a
+run, so `max_tokens` is checked then: the `timeout` is what bounds a Codex run while it works.
+
+```toml
+[runners.codex]
+auth = "chatgpt"
+
+[profiles.code]
+runner = "codex"
+model = "a-model-id"   # one your subscription offers (see `codex` itself)
+effort = "high"
+max_tokens = 400000
+```
 
 ### `[permissions]`
 

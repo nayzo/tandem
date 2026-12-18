@@ -13,6 +13,7 @@ flowchart LR
         W2 -. denied .-> W3[commit, push, reset, network,<br/>secrets, nested delegation]
     end
     review --> REP[report to Claude]
+    note[Codex adds an OS sandbox: review cannot write anywhere,<br/>work writes only in the worktree, no network in both]
     work --> DIFF[Claude reviews the whole diff<br/>and commits]
 ```
 
@@ -37,7 +38,18 @@ flowchart LR
 - **Keys** are read from the environment variable you name and passed to OpenCode as `{env:VAR}`. Everything tandem
   writes or prints from a run (events, stderr, live log, report) is filtered for the key value before it is written.
 
+- **Codex runs** (`runner = "codex"`) use Codex's own sandbox: `read-only` in review mode, `workspace-write` in work
+  mode, network off, approvals off, web search off, the user's Codex config and rules ignored. The sandbox is enforced
+  by the operating system (Landlock and seccomp on Linux, Seatbelt on macOS), so a project script cannot write
+  outside the worktree either. In work mode Codex also cannot write `.git`: the delegate cannot stage or commit.
+
 ## What is not enforced
+
+- **Codex does not limit reads.** Its sandbox blocks writes and network, not reading: a Codex delegate can read any
+  file your user can, keys in your home directory included, and send it to the model. OpenCode's rules limit reads
+  to the project and deny secret paths. Prefer OpenCode for review on a machine holding secrets you would not share
+  with your provider.
+- **Codex tokens arrive at the end.** `max_tokens` cannot stop a Codex run midway; the timeout does.
 
 - **Work mode is not a sandbox.** A project script (`make`, a test runner, a package script) can do anything your user
   can. The guarantee is Claude, and you, reviewing the whole diff before any commit.

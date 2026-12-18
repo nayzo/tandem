@@ -35,6 +35,15 @@ model = "vendor-6.2-pro"   # pinned: never changes by itself
 effort = "xhigh"
 on_missing = "fail"
 
+# Codex CLI instead of OpenCode for some profiles (OS sandbox). With auth = "chatgpt" it uses your ChatGPT
+# subscription: pin a model, runs are counted in tokens only.
+# [runners.codex]
+# auth = "api"            # or "chatgpt"
+# wire_api = "responses"  # "chat" for a gateway without the Responses API
+#
+# [profiles.code]
+# runner = "codex"
+
 [permissions]
 review_allow = ["make lint*"]
 review_dirs = ["~/code/neighbour-repo"]

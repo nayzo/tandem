@@ -11,7 +11,7 @@ license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.11"
 authors = [{ name = "nayzo" }]
-keywords = ["claude-code", "opencode", "llm", "agents", "delegation", "litellm"]
+keywords = ["claude-code", "opencode", "codex", "llm", "agents", "delegation", "litellm"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Environment :: Console",
