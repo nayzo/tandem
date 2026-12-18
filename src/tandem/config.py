@@ -170,6 +170,17 @@ def _merge(base: dict[str, Any], top: dict[str, Any], sources: dict[str, str], l
             sources[dotted] = label
 
 
+ENV_FILE_NAMES: set[str] = set()  # variables tandem loaded from its .env: runners get only the provider key among them
+
+
+def _strings(section: dict, dotted: str) -> tuple[str, ...]:
+    """A list of strings from the config; a bare string would otherwise become one rule per character."""
+    value = section.get(dotted.rsplit(".", 1)[1], [])
+    if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+        raise ConfigError(f"{dotted} must be a list of strings")
+    return tuple(value)
+
+
 def load_env_file() -> None:
     """Load `<config dir>/.env` into the process environment, without overriding variables already set."""
     env_file = paths.config_dir() / ".env"
@@ -187,6 +198,7 @@ def load_env_file() -> None:
             value = value[1:-1]
         if name and name not in os.environ:
             os.environ[name] = value
+            ENV_FILE_NAMES.add(name)
 
 
 def _git(path: Path, *args: str) -> str:
@@ -228,6 +240,8 @@ def repo_file(path: Path, project_dir: Path) -> tuple[Path | None, str | None]:
     roots = {project_dir.resolve(), main_checkout(project_dir).resolve()}
     if not any(target.is_relative_to(root) for root in roots):
         return None, f"ignored {path.name}: it points outside the repository ({target})"
+    if any(".git" in target.relative_to(root).parts for root in roots if target.is_relative_to(root)):
+        return None, f"ignored {path.name}: it points into .git"
     if SECRET_NAME.search(str(target)):
         return None, f"ignored {path.name}: its target looks like a secret"
     return target, None
@@ -434,9 +448,9 @@ def load_config(project_dir: Path | None) -> Config:
             report_language=str(data.get("report_language", "en")),
             family_pattern=pattern,
             permissions=PermissionSettings(
-                review_allow=tuple(perms.get("review_allow", ())),
-                review_dirs=tuple(perms.get("review_dirs", ())),
-                work_deny=tuple(perms.get("work_deny", ())),
+                review_allow=_strings(perms, "permissions.review_allow"),
+                review_dirs=_strings(perms, "permissions.review_dirs"),
+                work_deny=_strings(perms, "permissions.work_deny"),
             ),
             eco=EcoSettings(
                 five_hour=float(eco.get("five_hour", 75.0)),

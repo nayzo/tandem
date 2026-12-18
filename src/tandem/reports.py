@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import json
+import shutil
+import sys
 from collections import defaultdict
-from datetime import datetime
+from datetime import datetime, timedelta
 
-from tandem import paths
+from tandem import budget, paths
 from tandem.budget import total_tokens
 from tandem.catalog import ProviderAuthError, ProviderUnreachable, load_catalog
 from tandem.config import Config
@@ -33,6 +35,28 @@ def _cost(value: float | None, billing: str | None = None) -> str:
     if billing == "subscription":
         return "subscription"
     return "unknown" if value is None else f"{value:.4f}"
+
+
+def prune(days: int) -> int:
+    """Delete everything but meta.json in runs older than `days`: costs and history stay, briefs and code do not."""
+    if days < 0:
+        print("tandem: --prune takes a number of days, 0 or more", file=sys.stderr)
+        return 2
+    cutoff = (datetime.now() - timedelta(days=days)).strftime("%Y%m%d-%H%M%S")
+    live = {entry.get("run_dir") for entry in budget.running()}
+    pruned = 0
+    for run in sorted(paths.runs_dir().glob("*")) if paths.runs_dir().is_dir() else []:
+        if not run.is_dir() or run.name[:15] >= cutoff or str(run) in live:
+            continue
+        removed = False
+        for item in run.iterdir():
+            if item.name == "meta.json":
+                continue
+            shutil.rmtree(item) if item.is_dir() and not item.is_symlink() else item.unlink()
+            removed = True
+        pruned += removed
+    print(f"pruned {pruned} run(s) older than {days} days (meta.json kept for costs)")
+    return 0
 
 
 def runs(today: bool, last: int) -> int:

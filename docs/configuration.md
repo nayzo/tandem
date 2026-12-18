@@ -37,7 +37,7 @@ invalid is refused and never written.
 ```bash
 tandem configure                                  # interactive: pick a profile, a setting, a value among the valid ones
 tandem config set profiles.code.runner codex      # one setting; values are TOML literals or plain text
-tandem config set models.efforts '["low", "medium", "high"]'
+tandem config set models.efforts '["low", "medium", "high", "xhigh"]'   # keep the efforts your profiles use
 tandem config unset profiles.code.runner
 ```
 

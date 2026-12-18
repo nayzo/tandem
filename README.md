@@ -57,7 +57,8 @@ flowchart LR
 
 ## Install
 
-Requirements: Python 3.11+, macOS or Linux, Claude Code, and at least one runner:
+Requirements: Python 3.11+, macOS or Linux, Claude Code, and at least one runner. tandem works in Claude Code only
+(terminal, desktop or IDE): it runs local programs, so it does nothing in claude.ai chat or Cowork.
 
 - [OpenCode](https://opencode.ai) 1.19+ with an API key for an OpenAI-compatible provider (a LiteLLM gateway,
   OpenRouter, OpenAI, a local Ollama...);
@@ -79,7 +80,7 @@ Python) and `/tandem:setup`, `/tandem:review`, `/tandem:doctor`, `/tandem:cost`,
 your branch before a pull request: a delegate reviews the whole diff while Claude checks the risky parts, then Claude
 gives one verdict. `/tandem:setup` checks your machine,
 writes your config on first use and installs the status line, the one thing a plugin cannot set itself. Put your
-provider key in `~/.config/tandem/.env` yourself (`MY_PROVIDER_KEY=...`), never in the chat. `/plugin update tandem`
+provider key in `~/.config/tandem/.env` yourself (see below), never in the chat. `/plugin update tandem`
 updates everything at once; your config in `~/.config/tandem/` is never touched.
 
 ### As a Python package
@@ -88,9 +89,16 @@ For `tandem` in your own terminal, or without the plugin:
 
 ```bash
 uv tool install git+https://github.com/nayzo/tandem     # or: pipx install git+https://github.com/nayzo/tandem
-echo 'MY_PROVIDER_KEY=...' >> ~/.config/tandem/.env      # or export it in your shell
 tandem init                                              # detects OpenCode and Codex, asks for the provider, writes ~/.config/tandem/config.toml
 tandem doctor                                            # checks OpenCode, the provider and each profile
+```
+
+The key goes in a private file, written with an editor so it stays out of your shell history (or export it in your
+shell instead):
+
+```bash
+(umask 077 && mkdir -p ~/.config/tandem && touch ~/.config/tandem/.env)
+${EDITOR:-nano} ~/.config/tandem/.env                     # one line: MY_PROVIDER_KEY=...
 ```
 
 Use one install for Claude: with the plugin, do not also run `tandem init --hooks` (`tandem doctor` warns when both
@@ -116,7 +124,7 @@ how to delegate.
 | `tandem doctor [--probe MODEL]` | check everything; list models, prices, what each profile resolves to, proposals |
 | `tandem models sync` | refresh the catalog now (it refreshes itself every 24 h) and list proposals |
 | `tandem delegate ...` | run one delegation (used by Claude) |
-| `tandem runs`, `tandem cost [--month]` | history and estimated cost by model and profile |
+| `tandem runs [--prune DAYS]`, `tandem cost [--month]` | history and estimated cost by model and profile; `--prune` deletes old briefs, logs and reports and keeps their cost record |
 | `tandem config show [--profiles]` | effective configuration and where each value comes from |
 | `tandem configure` | change profiles and Codex settings interactively, with the choices that fit your machine |
 | `tandem config set KEY VALUE` / `unset KEY` | the same in one line, e.g. `tandem config set profiles.code.runner codex` |
@@ -176,6 +184,29 @@ change models, budgets or permissions, and you can extend or replace it locally.
 `review` mode is read-only by allowlist. `work` mode only runs in a linked git worktree and denies commits, pushes,
 network and secrets, but it is not a sandbox: review the whole diff. Budgets are estimates from catalog prices. Read
 [docs/security.md](docs/security.md) before trusting it with anything.
+
+## What tandem sends, keeps and changes
+
+- **Sent to your provider**, through OpenCode or Codex, only when Claude delegates: the brief Claude wrote, the
+  project's `AGENTS.md` and `CLAUDE.md`, Claude's memory index for that project, `.tandem/context.md`, your
+  `always_attach` files, the files passed with `--attach`, and whatever the delegate reads while it works: project
+  files, this project's memory notes and your `review_dirs` in review mode (secret-looking files are refused under
+  OpenCode; Codex can read any of your files). The provider is the one you configure; tandem has no server of its own
+  and no telemetry.
+- **Other network calls:** the provider's model list and prices (`/v1/models`, and `/model/info` for LiteLLM), cached
+  24 hours; and, from the status line, a TCP connection to the provider's host at most once a minute to show whether
+  it is reachable. Nothing is sent in that check.
+- **Read from your machine:** your provider key from the environment or `~/.config/tandem/.env` (only that variable is
+  passed on to the runner), Claude Code's quota from its status line input, and its plugin list.
+- **Kept on disk**, in `~/.local/state/tandem/` (delegation folders readable by you only): each delegation's brief, live log, events, report and
+  cost record, until you run `tandem runs --prune DAYS`; the model catalog cache; economy mode state. The provider key
+  is masked in everything tandem writes.
+- **Changed outside its own folders:** only `~/.claude/settings.json`, and only when you ask (`/tandem:setup`,
+  `tandem init`): the status line entry, and with the package's `--hooks` two hooks and a link to the skill. Every
+  change is preceded by a backup, the plugin then keeps the status line pointed at its current version, and
+  `tandem uninstall` restores what was there. tandem never changes Claude's permissions.
+- **Hooks of the plugin:** at session start, the status line path refresh above; on each prompt, one line added to
+  Claude's context when economy mode is on, nothing otherwise.
 
 ## License
 

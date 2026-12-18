@@ -73,8 +73,7 @@ def is_tandem(command: str) -> bool:
 
 
 def claude_dir() -> Path:
-    custom = os.environ.get("CLAUDE_CONFIG_DIR")
-    return Path(custom).expanduser() if custom else Path.home() / ".claude"
+    return paths.claude_dir()
 
 
 LEGACY_SKILL_SUFFIX = "tandem/assets/skill"  # where 0.2.x linked the skill from

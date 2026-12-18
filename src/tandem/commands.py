@@ -125,11 +125,15 @@ def _uninstall(args: argparse.Namespace) -> int:
 def _runs_configure(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--today", action="store_true")
     parser.add_argument("--last", type=int, default=20, help="how many (default 20, 0 for all)")
+    parser.add_argument("--prune", type=int, metavar="DAYS",
+                        help="delete briefs, logs and reports of runs older than DAYS (their cost record is kept)")
 
 
 @command("runs", "list past delegations", _runs_configure)
 def _runs(args: argparse.Namespace) -> int:
     from tandem import reports
+    if args.prune is not None:
+        return reports.prune(args.prune)
     return reports.runs(args.today, args.last)
 
 

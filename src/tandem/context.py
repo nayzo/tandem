@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from tandem import paths
 from tandem.config import _git, main_checkout, repo_file
 
 
@@ -14,10 +15,14 @@ def is_linked_worktree(path: Path) -> bool:
     return bool(git_dir) and bool(common) and git_dir != common
 
 
-def claude_memory_index(project_dir: Path) -> Path | None:
+def claude_memory_dir(project_dir: Path) -> Path:
     """Claude Code keys project memory on the main checkout path, every non-alphanumeric character as '-'."""
     slug = re.sub(r"[^A-Za-z0-9]", "-", str(main_checkout(project_dir)))
-    candidate = Path.home() / ".claude/projects" / slug / "memory/MEMORY.md"
+    return paths.claude_dir() / "projects" / slug / "memory"
+
+
+def claude_memory_index(project_dir: Path) -> Path | None:
+    candidate = claude_memory_dir(project_dir) / "MEMORY.md"
     return candidate if candidate.is_file() else None
 
 
@@ -41,7 +46,9 @@ def attachments(project_dir: Path, extra: list[Path], always: tuple[str, ...] = 
         found.append(memory)
     for name in always:
         path = Path(name).expanduser()
-        if path.is_file():
+        if not path.is_absolute():
+            warnings.append(f"context.always_attach: {name} must be an absolute or ~ path, not attached")
+        elif path.is_file():
             if path.resolve() not in found:
                 found.append(path.resolve())
         else:

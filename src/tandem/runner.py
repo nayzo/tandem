@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import secrets
 import signal
 import subprocess
 import threading
@@ -18,6 +19,7 @@ from datetime import datetime
 from pathlib import Path
 
 from tandem import budget, paths
+from tandem import config as config_module
 from tandem.config import Config
 from tandem.prompts import preamble
 from tandem.runners import get as get_adapter
@@ -90,12 +92,19 @@ def describe_tool(part: dict) -> str:
     return f"{part.get('tool', '?')}: {short(target)}{suffix}"
 
 
-def new_run_dir(title: str) -> Path:
+def new_run_dir(title: str = "") -> Path:
+    """A private directory named by time and process only: a title may carry anything, the name never does."""
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-    slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:40] or "task"
-    run_dir = paths.runs_dir() / f"{stamp}-{slug}-{os.getpid()}"
-    run_dir.mkdir(parents=True, exist_ok=True)
+    paths.runs_dir().mkdir(mode=0o700, parents=True, exist_ok=True)
+    run_dir = paths.runs_dir() / f"{stamp}-{os.getpid()}-{secrets.token_hex(3)}"
+    run_dir.mkdir(mode=0o700)
     return run_dir
+
+
+def runner_env(req: RunRequest) -> dict[str, str]:
+    """The environment minus what tandem loaded from its .env, except the provider key the runner needs."""
+    keep = req.config.provider.key_env
+    return {name: value for name, value in os.environ.items() if name not in config_module.ENV_FILE_NAMES or name == keep}
 
 
 def _stop(proc: subprocess.Popen | None) -> None:
@@ -152,11 +161,12 @@ def run(req: RunRequest, run_dir: Path) -> RunResult:
         """Nothing written or printed by tandem may contain the provider key: brief, title, runner output alike."""
         return text.replace(secret, "***") if secret else text
 
+    req.title = clean(req.title)
     (run_dir / "brief.md").write_text(clean(prompt_of(req)))
     adapter = get_adapter(req.runner)
     cmd = adapter.command(req, run_dir)
     stdin_text = adapter.stdin(req, run_dir)
-    env = {**os.environ, **adapter.env(req, run_dir)}
+    env = {**runner_env(req), **adapter.env(req, run_dir)}
     if req.mode == "review":
         env.update(REVIEW_GIT_ENV)
 

@@ -36,7 +36,7 @@ REVIEW_ALLOW = (
 
 REVIEW_DENY = (
     "*>*", "*--output*", "*--no-index*", "*--ext-diff*", "*-O*", "*--open-files-in-pager*", "*--web*", "*-D*",
-    "*--delete*", "*--force*", *SECRET_PATTERNS,
+    "*--delete*", "*--force*", "*difftool*", "*mergetool*", "*--tool*", *SECRET_PATTERNS,
 )
 
 WORK_DENY = (
@@ -58,10 +58,11 @@ COMMON_TOOLS = {
 }
 
 
-def _dir_rules(directories: tuple[str, ...]) -> dict[str, str]:
+def _dir_rules(directories: tuple[str, ...], memory_dir: Path | None) -> dict[str, str]:
+    """Outside the project: the user's review_dirs and this project's memory only, never another project's."""
     rules = {"*": "deny"}
-    memory = str(Path.home() / ".claude/projects")
-    rules[f"{memory}/*/memory/*"] = "allow"
+    if memory_dir is not None:
+        rules[f"{memory_dir}/*"] = "allow"
     for directory in directories:
         base = str(Path(directory).expanduser()).rstrip("/")
         rules[f"{base}/*"] = "allow"
@@ -69,13 +70,13 @@ def _dir_rules(directories: tuple[str, ...]) -> dict[str, str]:
     return rules
 
 
-def agent_permissions(mode: str, settings: PermissionSettings) -> dict:
+def agent_permissions(mode: str, settings: PermissionSettings, memory_dir: Path | None = None) -> dict:
     if mode == "review":
         bash = {"*": "deny"}
         bash.update({pattern: "allow" for pattern in (*REVIEW_ALLOW, *settings.review_allow)})
         bash.update({pattern: "deny" for pattern in REVIEW_DENY})
         return {"*": "deny", "read": dict(READ_RULES), **COMMON_TOOLS, "edit": "deny",
-                "external_directory": _dir_rules(settings.review_dirs), "bash": bash}
+                "external_directory": _dir_rules(settings.review_dirs, memory_dir), "bash": bash}
     if mode == "work":
         bash = {"*": "allow"}
         bash.update({pattern: "deny" for pattern in (*settings.work_deny, *WORK_DENY)})

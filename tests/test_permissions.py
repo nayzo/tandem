@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pytest
 
 from tandem.config import PermissionSettings
@@ -64,8 +66,22 @@ def test_work_deny_added():
 
 
 def test_review_dirs_and_memory_readable(isolated_home):
-    perms = agent_permissions("review", PermissionSettings(review_dirs=("~/code/neighbour",)))
+    memory = Path(isolated_home) / ".claude/projects/-x/memory"
+    perms = agent_permissions("review", PermissionSettings(review_dirs=("~/code/neighbour",)), memory)
     assert decide(perms, "external_directory", f"{isolated_home}/code/neighbour/src/a.py") == "allow"
-    assert decide(perms, "external_directory", f"{isolated_home}/.claude/projects/-x/memory/MEMORY.md") == "allow"
+    assert decide(perms, "external_directory", f"{memory}/MEMORY.md") == "allow"
     assert decide(perms, "external_directory", "/etc/passwd") == "deny"
     assert decide(WORK, "external_directory", "/etc/passwd") == "deny"
+
+
+def test_only_this_projects_memory_is_readable(isolated_home):
+    memory = Path(isolated_home) / ".claude/projects/-mine/memory"
+    perms = agent_permissions("review", PermissionSettings(), memory)
+    assert decide(perms, "external_directory", f"{isolated_home}/.claude/projects/-other/memory/notes.md") == "deny"
+    assert decide(agent_permissions("review", PermissionSettings()), "external_directory",
+                  f"{isolated_home}/.claude/projects/-other/memory/notes.md") == "deny"
+
+
+@pytest.mark.parametrize("command", ["git difftool", "git difftool -x sh HEAD", "git diff --tool=x", "git mergetool"])
+def test_review_refuses_tools_that_run_programs(command):
+    assert decide(REVIEW, "bash", command) == "deny"

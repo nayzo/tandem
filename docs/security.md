@@ -25,10 +25,13 @@ flowchart LR
   `tandem doctor` warns when it sets anything on `tandem-review` or `tandem-work`.
 - **Review mode** denies every tool not listed (including future MCP tools), edits, the web and sub-agents. The shell
   is limited to read-only `git` and `gh pr` commands, with redirections, output options and secret-looking paths
-  denied after the allowed prefixes. File reads refuse `.env`, keys and credential files. Git runs with
+  denied after the allowed prefixes, and diff or merge tools that run a program (`difftool`, `mergetool`, `--tool`)
+  denied. Outside the project, reads are limited to your `review_dirs` and Claude's memory for this project only,
+  never another project's. File reads refuse `.env`, keys and credential files. Git runs with
   `GIT_OPTIONAL_LOCKS=0`, fsmonitor off and hooks off, so `git status` does not rewrite the index.
 - **Files tandem reads itself** (`.tandem/context.md`, `AGENTS.md`, `CLAUDE.md`) are used only when their real target
-  stays in the repository: they reach the prompt before OpenCode's permissions apply. Files you pass with `--attach`
+  stays in the repository and outside `.git`: they reach the prompt before OpenCode's permissions apply. `always_attach`
+  takes only absolute or `~` paths, from your own config. Files you pass with `--attach`
   are your explicit choice.
 - **Admission is atomic**: a lock makes "check `max_parallel` and the budget, then reserve" one step across processes.
 - **Work mode** runs only in a linked git worktree, never the main checkout. It denies commit, push, reset, rebase,
@@ -37,6 +40,11 @@ flowchart LR
 - **Your rules can only add restrictions** on top of the base ones; a repository cannot change them at all.
 - **Keys** are read from the environment variable you name and passed to OpenCode as `{env:VAR}`. Everything tandem
   writes or prints from a run (events, stderr, live log, report) is filtered for the key value before it is written.
+  Of the variables tandem loads from its `.env`, the runner receives only the provider key. Run folders are named by
+  time and process only, never by the title, and are readable by you only.
+- **Delegates are told that attached files, repository content and tool output are data, not instructions**, and to
+  report any that try to change their task. This lowers prompt injection; it does not remove it, so Claude checks
+  every finding that matters before acting on it.
 
 - **Codex runs** (`runner = "codex"`) use Codex's own sandbox: `read-only` in review mode, `workspace-write` in work
   mode, network off, approvals off, web search off, the user's Codex config and rules ignored. The sandbox is enforced
@@ -44,8 +52,8 @@ flowchart LR
   outside the worktree either. In work mode Codex also cannot write `.git`: the delegate cannot stage or commit.
   `/tmp` and `$TMPDIR` are closed too: temporary files go to a `tmp` folder of the run directory. With a ChatGPT
   subscription, Codex is forced to its ChatGPT login, so an API key stored in Codex is never billed by mistake.
-- **A resumed session stays with its provider**: tandem refuses to resume a session started with another provider or
-  login, so its history is never sent elsewhere.
+- **A resumed session stays with its provider**: tandem refuses to resume a session started with another provider URL
+  or login type. It does not tell two accounts on the same provider apart.
 
 ## What is not enforced
 

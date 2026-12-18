@@ -32,7 +32,8 @@ class OpenCode:
         return cmd + ["--file", str(run_dir / "brief.md"), "--", "Follow the instructions in the attached brief.md."]
 
     def env(self, req, run_dir: Path) -> dict[str, str]:
-        return run_env(req.config, req.choice, req.mode)
+        from tandem.context import claude_memory_dir
+        return run_env(req.config, req.choice, req.mode, claude_memory_dir(req.project_dir))
 
     def stdin(self, req, run_dir: Path) -> str | None:
         return None  # stdin closed: `opencode run` also reads piped stdin

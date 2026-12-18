@@ -102,7 +102,7 @@ def test_review_runs_with_read_only_git_env(fake, tmp_path, monkeypatch):
     real = runner.subprocess.Popen
 
     def spy(cmd, **kw):
-        seen.update(kw["env"])
+        seen.update(kw.get("env") or {})  # git calls made while building the config carry no env
         return real(cmd, **kw)
 
     monkeypatch.setattr(runner.subprocess, "Popen", spy)

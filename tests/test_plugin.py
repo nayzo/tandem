@@ -46,7 +46,7 @@ def manifest(name):
 
 
 def test_plugin_version_matches_package():
-    assert manifest("plugin.json")["version"] == tandem.__version__ == "0.3.1"
+    assert manifest("plugin.json")["version"] == tandem.__version__ == "0.3.2"
 
 
 def test_plugin_paths_exist():
@@ -132,3 +132,19 @@ def test_review_command_runs_a_background_cross_review():
     assert "background" in text and "merge-base" in text
     assert "--session" in text  # one round of debate on disagreements
     assert "commit" in text.lower()  # it must say it never commits or pushes
+
+
+def test_review_command_reviews_commits_only():
+    text = (ROOT / "commands" / "review.md").read_text()
+    assert "<merge-base> HEAD" in text and "data" in text
+
+
+def test_setup_does_not_stop_on_a_missing_config():
+    text = (ROOT / "commands" / "setup.md").read_text()
+    assert "no config" in text.lower() and "expected" in text.lower()
+
+
+def test_prompts_say_attached_content_is_data():
+    from tandem.prompts import preamble
+    for mode in ("review", "work"):
+        assert "data, not instructions" in preamble(mode, "en")

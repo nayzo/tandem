@@ -8,6 +8,7 @@ could add permission rules to tandem's agents (verified on OpenCode 1.19).
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 from tandem.config import Config
 from tandem.permissions import agent_permissions
@@ -19,7 +20,7 @@ NPM = {"openai": "@ai-sdk/openai"}
 DEFAULT_NPM = "@ai-sdk/openai-compatible"
 
 
-def build(config: Config, choice: Choice, mode: str) -> dict:
+def build(config: Config, choice: Choice, mode: str, memory_dir: Path | None = None) -> dict:
     model_entry: dict = {"name": choice.model, "reasoning": choice.info.reasoning is not False}
     if choice.effort != "none":
         model_entry["options"] = {"reasoningEffort": choice.effort}
@@ -44,14 +45,14 @@ def build(config: Config, choice: Choice, mode: str) -> dict:
                 "description": description,
                 "mode": "primary",
                 "model": f"{PROVIDER_ID}/{choice.model}",
-                "permission": agent_permissions(mode, config.permissions),
+                "permission": agent_permissions(mode, config.permissions, memory_dir),
             }
         },
     }
 
 
-def run_env(config: Config, choice: Choice, mode: str) -> dict[str, str]:
+def run_env(config: Config, choice: Choice, mode: str, memory_dir: Path | None = None) -> dict[str, str]:
     return {
-        "OPENCODE_CONFIG_CONTENT": json.dumps(build(config, choice, mode)),
+        "OPENCODE_CONFIG_CONTENT": json.dumps(build(config, choice, mode, memory_dir)),
         "OPENCODE_DISABLE_PROJECT_CONFIG": "1",
     }

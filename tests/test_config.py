@@ -206,3 +206,19 @@ def test_overlay_cannot_add_always_attach(tmp_path):
     overlay.write_text('[context]\nalways_attach = ["/etc/passwd"]\n')
     cfg = load_config(repo)
     assert cfg.always_attach == () and any("context.always_attach" in w for w in cfg.warnings)
+
+
+def test_permission_lists_must_be_lists():
+    write_user_config('[permissions]\nreview_allow = "cat *"\n')
+    with pytest.raises(config.ConfigError, match="review_allow"):
+        load_config(None)
+
+
+def test_env_file_names_are_remembered(monkeypatch):
+    env = config.paths.config_dir() / ".env"
+    env.parent.mkdir(parents=True, exist_ok=True)
+    env.write_text("TANDEM_T_KEY=a\nTANDEM_T_OTHER=b\n")
+    monkeypatch.delenv("TANDEM_T_KEY", raising=False)
+    monkeypatch.delenv("TANDEM_T_OTHER", raising=False)
+    config.load_env_file()
+    assert {"TANDEM_T_KEY", "TANDEM_T_OTHER"} <= config.ENV_FILE_NAMES

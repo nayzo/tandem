@@ -67,3 +67,17 @@ def test_cost_report_shows_subscription(capsys):
     assert "subscription" in out and "unknown price" not in out
     assert cli.main(["runs"]) == 0
     assert "subscription" in capsys.readouterr().out
+
+
+def test_prune_keeps_meta_and_drops_traces(capsys):
+    from datetime import timedelta
+    run("m", "review", 0.1, day=datetime.now() - timedelta(days=40))
+    run("m", "review", 0.1)
+    for path in paths.runs_dir().iterdir():
+        (path / "events.jsonl").write_text("{}")
+        (path / "brief.md").write_text("brief")
+    assert cli.main(["runs", "--prune", "30"]) == 0
+    old, new = sorted(paths.runs_dir().iterdir())
+    assert [p.name for p in old.iterdir()] == ["meta.json"]
+    assert (new / "events.jsonl").exists()
+    assert "1 run" in capsys.readouterr().out

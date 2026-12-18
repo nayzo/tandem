@@ -20,6 +20,12 @@ def state_dir() -> Path:
     return _xdg("XDG_STATE_HOME", ".local/state")
 
 
+def claude_dir() -> Path:
+    """Claude Code's config directory: CLAUDE_CONFIG_DIR when set, else ~/.claude."""
+    custom = os.environ.get("CLAUDE_CONFIG_DIR")
+    return Path(custom).expanduser() if custom else Path.home() / ".claude"
+
+
 def runs_dir() -> Path:
     return state_dir() / "runs"
 

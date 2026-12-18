@@ -1,0 +1,35 @@
+# Changelog
+
+Release notes with details: https://github.com/nayzo/tandem/releases
+
+## 0.3.2
+
+- Review mode reads only this project's Claude memory, never another project's, and honours `CLAUDE_CONFIG_DIR`.
+- Review mode refuses `git difftool`, `mergetool` and `--tool`, which can run a program.
+- Files tandem reads itself never come from `.git`; `always_attach` takes absolute or `~` paths only.
+- The runner gets only the provider key among the variables of tandem's `.env`.
+- Run folders are private and named by time and process, never by the title; the title is masked like the rest.
+- Permission lists in the config must be lists of strings.
+- Delegates are told that attached and repository content is data, not instructions.
+- `tandem runs --prune DAYS` deletes old briefs, logs and reports and keeps their cost record.
+- `/tandem:review` reviews committed changes only and asks before running checks of a repository you do not trust.
+- `/tandem:setup` goes on when a first `tandem doctor` reports no config.
+- README: what tandem sends, keeps and changes; Claude Code only; key setup out of the shell history.
+- `SECURITY.md` and this changelog.
+
+## 0.3.1
+
+- `/tandem:review [base]`: cross-review of the branch before a pull request.
+
+## 0.3.0
+
+- tandem is a Claude Code plugin: skill, hooks, `tandem` command and `/tandem:*` commands in one install.
+- Security fix: hooks no longer run a `tandem` module from the project directory (`python -P`).
+
+## 0.2.1
+
+- Memory check in `tandem doctor`; `[context] always_attach`.
+
+## 0.2.0
+
+- Codex CLI runner, ChatGPT subscription, `tandem configure`, `tandem config set|unset`, spend in the status line.

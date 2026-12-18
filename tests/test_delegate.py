@@ -240,3 +240,22 @@ def test_always_attach_reaches_the_run(setup, capsys, tmp_path):
     cli.main(["delegate", "--mode", "review", "--dir", str(repo), "--brief-file", str(brief)])
     meta = json.loads((run_dir_of(capsys.readouterr().out) / "meta.json").read_text())
     assert str(rules.resolve()) in meta["attachments"]
+
+
+def test_key_never_in_run_dir_name(setup, capsys):
+    repo, brief = setup
+    cli.main(["delegate", "--mode", "review", "--dir", str(repo), "--brief-file", str(brief), "--title", "t " + SENTINEL])
+    run_dir = run_dir_of(capsys.readouterr().out)
+    assert SENTINEL.lower() not in str(run_dir).lower() and (run_dir.stat().st_mode & 0o777) == 0o700
+
+
+def test_runner_gets_only_the_provider_key_from_the_env_file(setup, monkeypatch, capsys):
+    repo, brief = setup
+    from tandem import config as cfg_mod
+    monkeypatch.setenv("UNRELATED_SECRET", "zzz")
+    monkeypatch.setattr(cfg_mod, "ENV_FILE_NAMES", {"UNRELATED_SECRET", "TANDEM_TEST_KEY"})
+    trace = repo.parent / "env.txt"
+    monkeypatch.setenv("FAKE_OPENCODE_ENV_DUMP", str(trace))
+    cli.main(["delegate", "--mode", "review", "--dir", str(repo), "--brief-file", str(brief)])
+    seen = trace.read_text()
+    assert "UNRELATED_SECRET" not in seen and "TANDEM_TEST_KEY" in seen

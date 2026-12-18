@@ -5,7 +5,8 @@ description: Set up tandem (config check, first config if needed, status line)
 Set up tandem for this user. Never run an interactive command: `tandem init` always gets `--yes` and flags. Run the
 steps in order and stop at the first command that fails: report its message and the fix, do not go on.
 
-1. Run `tandem doctor` and read it.
+1. Run `tandem doctor` and read it. On a first install it reports no config and returns an error: that is expected,
+   go on to step 2. Stop only on other problems.
 2. If it reports no config, ask the user, in one message:
    - the provider: a preset (`litellm`, `openrouter`, `openai`, `ollama`, `custom`) or `none` for Codex with a
      ChatGPT subscription only;

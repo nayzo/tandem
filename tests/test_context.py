@@ -77,3 +77,30 @@ def test_always_attach_added_after_memory(tmp_path, isolated_home):
 def test_always_attach_missing_file_is_a_warning(tmp_path):
     files, warnings = attachments(repo(tmp_path), [], always=("~/nowhere.md",))
     assert files == [] and any("always_attach" in w and "nowhere.md" in w for w in warnings)
+
+
+def test_repo_context_never_reads_git_metadata(tmp_path):
+    from tandem.config import repo_file
+    path = repo(tmp_path)
+    (path / ".tandem").mkdir()
+    (path / ".tandem" / "context.md").symlink_to(path / ".git" / "config")
+    target, warning = repo_file(path / ".tandem" / "context.md", path)
+    assert target is None and ".git" in warning
+
+
+def test_memory_index_honours_claude_config_dir(tmp_path, monkeypatch):
+    path = repo(tmp_path)
+    profile = tmp_path / "profile"
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(profile))
+    slug = re.sub(r"[^A-Za-z0-9]", "-", str(path))
+    memory = profile / "projects" / slug / "memory/MEMORY.md"
+    memory.parent.mkdir(parents=True)
+    memory.write_text("- fact")
+    assert memory in attachments(path, [])[0]
+
+
+def test_always_attach_must_be_absolute_or_home(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "rules.md").write_text("x")
+    files, warnings = attachments(repo(tmp_path), [], always=("rules.md",))
+    assert files == [] and any("absolute" in w for w in warnings)
