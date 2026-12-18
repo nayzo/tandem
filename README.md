@@ -71,8 +71,10 @@ tandem init                                              # detects OpenCode and 
 tandem doctor                                            # checks OpenCode, the provider and each profile
 ```
 
-`tandem init --hooks` also installs a status line (Claude's quota, economy mode, running delegations) and the economy
-hooks. `tandem uninstall` removes exactly what init installed.
+`tandem init --hooks` also installs a status line and the economy hooks. The status line shows Claude's quota (5 hours
+and week, with the reset time), the economy mode, running delegations, and today's estimated spend against your daily
+budget (`$0.42/5.00 today`, yellow from 80 %, red past it). Economy mode turns on by itself at 75 % of the 5-hour
+window or 85 % of the week; change the thresholds in `[eco]` or with `tandem configure`. `tandem uninstall` removes exactly what init installed.
 
 Then ask Claude for something worth delegating ("review this branch with tandem"). The skill linked by `init` tells
 Claude when and how to delegate.

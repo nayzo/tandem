@@ -61,6 +61,38 @@ def provider_reachable(base_url: str) -> bool | None:
     return ok
 
 
+BUDGET_WARN = 0.8  # share of a daily budget from which the status line turns yellow
+
+
+def _short_count(value: float) -> str:
+    if value >= 1_000_000:
+        return f"{value / 1_000_000:.1f}".rstrip("0").rstrip(".") + "M"
+    if value >= 1000:
+        return f"{value / 1000:.1f}".rstrip("0").rstrip(".") + "k"
+    return str(int(value))
+
+
+def _against(value: float, limit: float | None, text: str) -> str:
+    if limit is None:
+        return text
+    share = value / limit if limit else 1.0
+    color = RED if share >= 1 else YELLOW if share >= BUDGET_WARN else GREEN
+    return f"{color}{text}{RESET}"
+
+
+def spend_text(config) -> str | None:
+    """Today's estimated spend, against the daily budgets when set: '$0.42/5.00 today, 1.2M/2M tok'."""
+    tokens, cost, _ = budget.spent_today()
+    parts = []
+    if cost > 0 or config.daily_budget is not None:
+        money = _against(cost, config.daily_budget, f"${cost:.2f}")
+        parts.append(money + (f"/{config.daily_budget:.2f}" if config.daily_budget is not None else "") + " today")
+    if config.daily_token_budget is not None:
+        parts.append(_against(tokens, config.daily_token_budget, _short_count(tokens))
+                     + f"/{_short_count(config.daily_token_budget)} tok")
+    return ", ".join(parts) or None
+
+
 def statusline_text(data: dict) -> str:
     config = load_config(None)
     rate = data.get("rate_limits") or {}
@@ -84,6 +116,9 @@ def statusline_text(data: dict) -> str:
     running = len(budget.running())
     delegations = f"tandem {GREEN}{running} running{RESET}" if running else "tandem 0 running"
     delegations += f", {_runs_today()} today"
+    spend = spend_text(config)
+    if spend:
+        delegations += f", {spend}"
     reachable = provider_reachable(config.provider.base_url)
     if reachable is False:
         delegations += f" {RED}provider unreachable{RESET}"

@@ -144,11 +144,17 @@ def interactive() -> int:
         config = load_config(None)
         for name, profile in config.profiles.items():
             print(f"  {name:<9} runner {profile.runner}, {profile.model or profile.family or '-'}, effort {profile.effort}")
-        target = _choose("profile to change, `codex` for Codex settings, empty to finish", [], None)
+        target = _choose("profile to change, or codex, eco (quota thresholds), budget; empty to finish", [], None)
         if not target:
             return 0
         if target == "codex":
             section, keys, current = "runners.codex", ["auth", "binary", "wire_api"], config.codex.__dict__
+        elif target == "eco":
+            section, keys, current = "eco", sorted(SECTIONS["eco"]), config.eco.__dict__
+        elif target == "budget":
+            section, keys = "budget", ["daily", "daily_tokens", "hard"]
+            current = {"daily": config.daily_budget, "daily_tokens": config.daily_token_budget,
+                       "hard": config.hard_daily_budget}
         elif target in config.profiles:
             section, keys, current = f"profiles.{target}", list(PROFILE_KEYS), config.profiles[target].__dict__
         else:

@@ -81,3 +81,13 @@ def test_configure_interactive_changes_a_profile(monkeypatch, capsys):
     profile = load_config(None).profiles["code"]
     assert (profile.runner, profile.effort) == ("codex", "xhigh")
     assert "# my comment" in user_config_file().read_text()
+
+
+def test_configure_interactive_eco_and_budget(monkeypatch):
+    write()
+    answers = iter(["eco", "five_hour", "70", "weekly", "90", "", "budget", "daily", "3.5", "", ""])
+    monkeypatch.setattr(builtins, "input", lambda prompt="": next(answers))
+    monkeypatch.setattr(configure, "detect", lambda config: configure.Environment(None, None, None, None))
+    assert cli.main(["configure"]) == 0
+    cfg = load_config(None)
+    assert (cfg.eco.five_hour, cfg.eco.weekly, cfg.daily_budget) == (70, 90, 3.5)

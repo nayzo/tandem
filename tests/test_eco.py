@@ -81,3 +81,50 @@ def test_statusline_wraps_user_line_and_records_rate(monkeypatch, capsys):
     assert out[0] == "my own line"
     assert "5h" in out[1] and "tandem 0 running" in out[1]
     assert (paths.state_dir() / "claude-rate.json").is_file()
+
+
+def _past_run(cost, tokens=1000, billing="api"):
+    from datetime import datetime
+    run = paths.runs_dir() / f"{datetime.now().strftime('%Y%m%d-%H%M%S')}-t-{len(list(paths.runs_dir().glob('*'))) if paths.runs_dir().exists() else 0}"
+    run.mkdir(parents=True)
+    (run / "meta.json").write_text(json.dumps({"cost": cost, "tokens": {"input": tokens}, "billing": billing}))
+
+
+def _config(text):
+    path = paths.config_dir() / "config.toml"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+
+
+def _plain(text):
+    import re
+    return re.sub(r"\x1b\[[0-9;]*m", "", text)
+
+
+def test_statusline_shows_cost_today(monkeypatch):
+    monkeypatch.setattr(hooks, "provider_reachable", lambda url: None)
+    _past_run(0.25)
+    _past_run(0.17)
+    assert "$0.42 today" in _plain(hooks.statusline_text({}))
+
+
+def test_statusline_cost_against_budget_turns_yellow_then_red(monkeypatch):
+    monkeypatch.setattr(hooks, "provider_reachable", lambda url: None)
+    _config("[budget]\ndaily = 0.50\n")
+    _past_run(0.42)
+    text = hooks.statusline_text({})
+    assert "$0.42/0.50 today" in _plain(text) and hooks.YELLOW + "$0.42" in text
+    _past_run(0.10)
+    assert hooks.RED + "$0.52" in hooks.statusline_text({})
+
+
+def test_statusline_token_budget(monkeypatch):
+    monkeypatch.setattr(hooks, "provider_reachable", lambda url: None)
+    _config("[budget]\ndaily_tokens = 10000\n")
+    _past_run(None, tokens=9500, billing="subscription")
+    assert "9.5k/10k tok" in _plain(hooks.statusline_text({}))
+
+
+def test_statusline_no_cost_part_without_runs(monkeypatch):
+    monkeypatch.setattr(hooks, "provider_reachable", lambda url: None)
+    assert "today" in _plain(hooks.statusline_text({})) and "$" not in _plain(hooks.statusline_text({}))
