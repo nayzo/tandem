@@ -34,12 +34,18 @@ def opencode_version() -> str | None:
     return found.group(0) if code == 0 and found else "?"
 
 
+def chatgpt_login(binary: str) -> bool:
+    """True only for a ChatGPT login: `codex login status` also succeeds with an API key."""
+    code, out = _run([binary, "login", "status"])
+    return code == 0 and "chatgpt" in out.lower()
+
+
 def detect(config) -> Environment:
     binary = shutil.which(config.codex.binary)
     if binary is None:
         return Environment(opencode_version(), None, None, None)
     _, version = _run([binary, "--version"])
-    logged = _run([binary, "login", "status"])[0] == 0
+    logged = chatgpt_login(binary)
     code, detail = _run([binary, "sandbox", "--", "true"])
     return Environment(opencode_version(), version or "?", logged, code == 0, "" if code == 0 else detail[:160])
 

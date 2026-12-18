@@ -39,7 +39,6 @@ on_missing = "fail"
 # subscription: pin a model, runs are counted in tokens only.
 # [runners.codex]
 # auth = "api"            # or "chatgpt"
-# wire_api = "responses"  # "chat" for a gateway without the Responses API
 #
 # [profiles.code]
 # runner = "codex"

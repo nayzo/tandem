@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 from pathlib import Path
 
@@ -13,9 +14,11 @@ EVENT_TYPES = {"step_start", "step_finish", "tool_use", "text", "error"}
 
 class OpenCode:
     name = "OpenCode"
+    usage_at_end = False
 
     def binary(self, config) -> str | None:
-        return shutil.which("opencode")
+        found = shutil.which("opencode")
+        return os.path.abspath(found) if found else None
 
     def command(self, req, run_dir: Path) -> list[str]:
         cmd = [self.binary(req.config) or "opencode", "run", "--agent", AGENTS[req.mode],
@@ -28,7 +31,7 @@ class OpenCode:
         # The prompt travels as an attached file: a long brief would pass the per-argument limit of the OS.
         return cmd + ["--file", str(run_dir / "brief.md"), "--", "Follow the instructions in the attached brief.md."]
 
-    def env(self, req) -> dict[str, str]:
+    def env(self, req, run_dir: Path) -> dict[str, str]:
         return run_env(req.config, req.choice, req.mode)
 
     def stdin(self, req, run_dir: Path) -> str | None:

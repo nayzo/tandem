@@ -16,6 +16,7 @@ from tandem.http import HttpError
 from tandem.catalog import ProviderAuthError, ProviderUnreachable, load_catalog
 from tandem.config import ConfigError, load_config, project_context
 from tandem.context import attachments, is_linked_worktree
+from tandem.detect import chatgpt_login
 from tandem.runners import get as get_adapter
 from tandem.selection import SelectionError, choose, is_subscription, subscription_choice
 
@@ -66,7 +67,13 @@ def _check_runner(config, runner: str) -> None:
         raise UsageError(f"{name} not found on PATH: install it{hint}, then run `tandem doctor`")
 
 
-def _check_usage(args: argparse.Namespace, project_dir: Path, runner: str = "opencode") -> None:
+def runner_notes(config, runner: str, mode: str) -> list[str]:
+    if runner == "codex" and mode == "work" and config.permissions.work_deny:
+        return ["your work_deny rules apply to OpenCode only: this Codex run relies on its sandbox"]
+    return []
+
+
+def _check_usage(args: argparse.Namespace, project_dir: Path, runner: str = "opencode", provider: str | None = None) -> None:
     if not project_dir.is_dir():
         raise UsageError(f"--dir {project_dir} is not a directory")
     if not args.brief_file.is_file():
@@ -82,6 +89,9 @@ def _check_usage(args: argparse.Namespace, project_dir: Path, runner: str = "ope
             raise UsageError(f"session {args.session} not found in tandem's runs")
         if Path(origin.get("dir", "")).resolve() != project_dir or origin.get("mode") != args.mode:
             raise UsageError(f"session {args.session} belongs to {origin.get('mode')} mode in {origin.get('dir')}: resume it there")
+        if origin.get("provider") and origin.get("provider") != provider:
+            raise UsageError(f"session {args.session} was held by another provider ({origin.get('provider')}): "
+                             "start a new delegation rather than send its history elsewhere")
         if origin.get("runner", "opencode") != runner:
             raise UsageError(f"session {args.session} was started with {origin.get('runner', 'opencode')}, "
                              f"this profile runs {runner}: use a profile with the same runner")
@@ -96,8 +106,13 @@ def handle(args: argparse.Namespace) -> int:
         if profile_name not in config.profiles:
             raise UsageError(f"unknown profile {profile_name!r} (profiles: {', '.join(config.profiles)})")
         runner_name = config.profiles[profile_name].runner
-        _check_usage(args, project_dir, runner_name)
+        subscription = is_subscription(config, config.profiles[profile_name])
+        provider = "chatgpt-subscription" if subscription else config.provider.base_url
+        _check_usage(args, project_dir, runner_name, provider)
         _check_runner(config, runner_name)
+        if subscription and not chatgpt_login(get_adapter("codex").binary(config)):
+            raise UsageError("this profile uses your ChatGPT subscription but Codex is not logged in with ChatGPT: "
+                             "run `codex login`")
         files, file_warnings = attachments(project_dir, list(args.attach))
         profile = config.profiles[profile_name]
         catalog = None
@@ -107,7 +122,7 @@ def handle(args: argparse.Namespace) -> int:
             catalog = load_catalog(config)
             choice = choose(config, profile_name, catalog, flag_model=args.model, flag_effort=args.effort)
         context, context_warnings = project_context(project_dir)
-        warnings = [*config.warnings, *file_warnings, *context_warnings]
+        warnings = [*config.warnings, *file_warnings, *context_warnings, *runner_notes(config, runner_name, args.mode)]
         if catalog is not None and catalog.stale:
             warnings.append("the model catalog could not be refreshed: using the cached one")
         # Admission is atomic: two delegations started together cannot both pass max_parallel or the budget.

@@ -146,3 +146,10 @@ def test_init_chatgpt_needs_a_model(isolated_home, monkeypatch, capsys):
     monkeypatch.setattr(install, "detect", lambda config: CODEX_ONLY)
     assert cli.main(["init", "--yes", "--preset", "none", "--codex-auth", "chatgpt"]) == 2
     assert "--codex-model" in capsys.readouterr().err
+
+
+def test_init_without_provider_puts_every_profile_on_codex(isolated_home, monkeypatch):
+    monkeypatch.setattr(install, "detect", lambda config: CODEX_ONLY)
+    assert cli.main(["init", "--yes", "--preset", "none", "--codex-auth", "chatgpt", "--codex-model", "gpt-x",
+                     "--codex-profiles", "review"]) == 0
+    assert {p.runner for p in load_config(None).profiles.values()} == {"codex"}

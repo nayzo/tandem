@@ -65,9 +65,8 @@ def test_api_auth_sets_provider_overrides_without_key(tmp_path, monkeypatch):
     assert 'model_provider="tandem"' in overrides
     assert 'model_providers.tandem.base_url="https://gateway.example.test/v1"' in overrides
     assert 'model_providers.tandem.env_key="TANDEM_TEST_KEY"' in overrides
-    assert 'model_providers.tandem.wire_api="responses"' in overrides
     assert not any(SENTINEL in part for part in cmd)
-    assert SENTINEL not in json.dumps(CX.env(req))
+    assert SENTINEL not in json.dumps(CX.env(req, tmp_path))
 
 
 def test_chatgpt_auth_has_no_provider_overrides(tmp_path):
@@ -114,9 +113,9 @@ def test_parse_unknown_is_none_and_reasoning_is_empty():
     assert CX.parse({"type": "item.completed", "item": {"type": "reasoning", "text": "..."}}) == []
 
 
-def test_responses_error_suggests_wire_api():
+def test_turn_failed_is_a_failure():
     [failure] = CX.parse({"type": "turn.failed", "error": {"message": "unexpected status 404: /v1/responses"}})
-    assert isinstance(failure, Failure) and 'wire_api = "chat"' in failure.message
+    assert isinstance(failure, Failure) and "404" in failure.message
 
 
 def test_subagents_disabled(tmp_path):
@@ -132,3 +131,38 @@ def test_command_denied_by_sandbox_is_visible():
     item = {"type": "command_execution", "command": "git status", "exit_code": 1,
             "aggregated_output": "Command denied by sandbox"}
     assert CX.parse({"type": "item.completed", "item": item}) == [Action("shell: git status [denied by the sandbox]")]
+
+
+def test_binary_is_absolute(tmp_path, monkeypatch):
+    tool = tmp_path / "bin" / "codex"
+    tool.parent.mkdir()
+    tool.write_text("#!/bin/sh\n")
+    tool.chmod(0o755)
+    monkeypatch.chdir(tmp_path)
+    cfg = config('[runners.codex]\nbinary = "./bin/codex"\n')
+    assert CX.binary(cfg) == str(tool)
+
+
+def test_work_confines_temp_files_to_the_run(tmp_path):
+    run_dir = tmp_path / "run"
+    req = request(tmp_path, mode="work")
+    cmd = CX.command(req, run_dir)
+    overrides = flag_values(cmd, "-c")
+    assert "sandbox_workspace_write.exclude_slash_tmp=true" in overrides
+    assert "sandbox_workspace_write.exclude_tmpdir_env_var=true" in overrides
+    assert flag_values(cmd, "--add-dir") == [str(run_dir / "tmp")]
+    assert CX.env(req, run_dir)["TMPDIR"] == str(run_dir / "tmp")
+
+
+def test_chatgpt_auth_forces_chatgpt_login(tmp_path):
+    cfg = config('[runners.codex]\nauth = "chatgpt"\n')
+    assert 'forced_login_method="chatgpt"' in flag_values(CX.command(request(tmp_path, cfg=cfg), tmp_path), "-c")
+
+
+def test_no_wire_api_any_more(tmp_path):
+    assert not any("wire_api" in v for v in flag_values(CX.command(request(tmp_path), tmp_path), "-c"))
+
+
+def test_transient_error_is_not_a_failure():
+    assert CX.parse({"type": "error", "message": "stream disconnected, retrying"}) == [
+        Action("warning: stream disconnected, retrying")]

@@ -123,6 +123,11 @@ def _copy_redacted(source, target, clean) -> None:
         pass
 
 
+def provider_identity(config: Config, choice: Choice) -> str:
+    """Where a session's history lives: a resume must go back to the same place."""
+    return "chatgpt-subscription" if choice.rule == "subscription" else config.provider.base_url
+
+
 def _feed(pipe, text: str) -> None:
     """Write the prompt to the runner's stdin from a thread, so a full stdout pipe cannot block both sides."""
     try:
@@ -141,19 +146,19 @@ def prompt_of(req: RunRequest) -> str:
 
 
 def run(req: RunRequest, run_dir: Path) -> RunResult:
-    prompt = prompt_of(req)
-    (run_dir / "brief.md").write_text(prompt)
-    adapter = get_adapter(req.runner)
-    cmd = adapter.command(req, run_dir)
-    stdin_text = adapter.stdin(req, run_dir)
-    env = {**os.environ, **adapter.env(req)}
-    if req.mode == "review":
-        env.update(REVIEW_GIT_ENV)
     secret = req.config.api_key()
 
     def clean(text: str) -> str:
-        """Nothing written or printed by tandem may contain the provider key, whatever the runner outputs."""
+        """Nothing written or printed by tandem may contain the provider key: brief, title, runner output alike."""
         return text.replace(secret, "***") if secret else text
+
+    (run_dir / "brief.md").write_text(clean(prompt_of(req)))
+    adapter = get_adapter(req.runner)
+    cmd = adapter.command(req, run_dir)
+    stdin_text = adapter.stdin(req, run_dir)
+    env = {**os.environ, **adapter.env(req, run_dir)}
+    if req.mode == "review":
+        env.update(REVIEW_GIT_ENV)
 
     meta: dict = {
         "mode": req.mode, "runner": req.runner, "profile": req.profile, "model": req.choice.model, "effort": req.choice.effort,
@@ -162,7 +167,9 @@ def run(req: RunRequest, run_dir: Path) -> RunResult:
         "price_input": req.choice.info.input_price, "price_output": req.choice.info.output_price,
         "max_tokens": req.max_tokens,
         "billing": "subscription" if req.choice.rule == "subscription" else "api",
+        "provider": provider_identity(req.config, req.choice),
     }
+    metered = False
     tokens = {"input": 0, "output": 0, "reasoning": 0, "cache_read": 0}
     texts: list[str] = []
     session_id = req.session
@@ -229,6 +236,7 @@ def run(req: RunRequest, run_dir: Path) -> RunResult:
                     texts.append(clean(update.text))
                     log("answer: " + short(update.text, 100))
                 elif isinstance(update, Tokens):
+                    metered = True
                     tokens["input"] += update.input
                     tokens["output"] += update.output
                     tokens["reasoning"] += update.reasoning
@@ -273,7 +281,13 @@ def run(req: RunRequest, run_dir: Path) -> RunResult:
             (run_dir / "result.md").write_text("\n\n".join(texts).strip() + "\n")
             meta.update({"status": status, "session_id": session_id, "duration_s": duration, "tokens": tokens,
                          "cost": cost})
-            (run_dir / "meta.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False))
+            if adapter.usage_at_end and not metered and seen_event:
+                # Interrupted before the runner reported its usage: count the worst case, never zero.
+                meta["unmetered"] = True
+                meta["assumed_tokens"] = req.max_tokens
+                meta["assumed_cost"] = budget.worst_case_cost(req.max_tokens, req.choice.info)
+                log("usage not reported by the runner: the profile's max_tokens is counted for today")
+            (run_dir / "meta.json").write_text(clean(json.dumps(meta, indent=2, ensure_ascii=False)))
         except OSError as exc:
             status = "error"
             log(f"cannot write the report: {exc}")

@@ -42,6 +42,10 @@ flowchart LR
   mode, network off, approvals off, web search off, the user's Codex config and rules ignored. The sandbox is enforced
   by the operating system (Landlock and seccomp on Linux, Seatbelt on macOS), so a project script cannot write
   outside the worktree either. In work mode Codex also cannot write `.git`: the delegate cannot stage or commit.
+  `/tmp` and `$TMPDIR` are closed too: temporary files go to a `tmp` folder of the run directory. With a ChatGPT
+  subscription, Codex is forced to its ChatGPT login, so an API key stored in Codex is never billed by mistake.
+- **A resumed session stays with its provider**: tandem refuses to resume a session started with another provider or
+  login, so its history is never sent elsewhere.
 
 ## What is not enforced
 
@@ -49,7 +53,9 @@ flowchart LR
   file your user can, keys in your home directory included, and send it to the model. OpenCode's rules limit reads
   to the project and deny secret paths. Prefer OpenCode for review on a machine holding secrets you would not share
   with your provider.
-- **Codex tokens arrive at the end.** `max_tokens` cannot stop a Codex run midway; the timeout does.
+- **Codex tokens arrive at the end.** `max_tokens` cannot stop a Codex run midway; the timeout does. A Codex run
+  stopped before it reported its usage is counted at the profile's `max_tokens` (and its price) for the day.
+- **`work_deny` rules apply to OpenCode only.** Codex runs rely on its sandbox; tandem notes it in the live log.
 
 - **Work mode is not a sandbox.** A project script (`make`, a test runner, a package script) can do anything your user
   can. The guarantee is Claude, and you, reviewing the whole diff before any commit.

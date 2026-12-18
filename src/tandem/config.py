@@ -27,7 +27,6 @@ REPLACE_MARKER = "<!-- replace -->"
 NO_MODEL = "(no model allowed)"
 RUNNERS = ("opencode", "codex")
 CODEX_AUTH = ("api", "chatgpt")
-WIRE_APIS = ("responses", "chat")
 
 
 class ConfigError(Exception):
@@ -66,7 +65,6 @@ class Profile:
 class CodexSettings:
     auth: str = "api"
     binary: str = "codex"
-    wire_api: str = "responses"
 
 
 @dataclass(frozen=True)
@@ -401,44 +399,44 @@ def load_config(project_dir: Path | None) -> Config:
     codex = CodexSettings(
         auth=str(runners.get("auth", "api")),
         binary=str(runners.get("binary", "codex")),
-        wire_api=str(runners.get("wire_api", "responses")),
     )
     if codex.auth not in CODEX_AUTH:
         raise ConfigError(f"runners.codex.auth must be one of {', '.join(CODEX_AUTH)}")
-    if codex.wire_api not in WIRE_APIS:
-        raise ConfigError(f"runners.codex.wire_api must be one of {', '.join(WIRE_APIS)}")
 
-    return Config(
-        provider=Provider(
-            preset=str(provider.get("preset", "custom")),
-            base_url=str(provider.get("base_url", "")).rstrip("/"),
-            key_env=provider.get("key_env") or None,
-            unreachable_hint=provider.get("unreachable_hint") or None,
-        ),
-        profiles={name: _profile(name, values, efforts, codex) for name, values in data.get("profiles", {}).items()},
-        allow=tuple(models.get("allow", ())),
-        deny=tuple(models.get("deny", ())),
-        efforts=efforts,
-        daily_budget=float(budget["daily"]) if budget.get("daily") is not None else None,
-        daily_token_budget=int(budget["daily_tokens"]) if budget.get("daily_tokens") is not None else None,
-        hard_daily_budget=bool(budget.get("hard", False)),
-        max_parallel=int(data.get("max_parallel", 4)),
-        catalog_ttl_hours=int(data.get("catalog_ttl_hours", 24)),
-        report_language=str(data.get("report_language", "en")),
-        family_pattern=pattern,
-        permissions=PermissionSettings(
-            review_allow=tuple(perms.get("review_allow", ())),
-            review_dirs=tuple(perms.get("review_dirs", ())),
-            work_deny=tuple(perms.get("work_deny", ())),
-        ),
-        eco=EcoSettings(
-            five_hour=float(eco.get("five_hour", 75.0)),
-            weekly=float(eco.get("weekly", 85.0)),
-            min_reset_minutes=int(eco.get("min_reset_minutes", 30)),
-            max_age_hours=int(eco.get("max_age_hours", 6)),
-        ),
-        codex=codex,
-        sources=sources,
-        warnings=tuple(warnings),
-        project=project,
-    )
+    try:
+        return Config(
+            provider=Provider(
+                preset=str(provider.get("preset", "custom")),
+                base_url=str(provider.get("base_url", "")).rstrip("/"),
+                key_env=provider.get("key_env") or None,
+                unreachable_hint=provider.get("unreachable_hint") or None,
+            ),
+            profiles={name: _profile(name, values, efforts, codex) for name, values in data.get("profiles", {}).items()},
+            allow=tuple(models.get("allow", ())),
+            deny=tuple(models.get("deny", ())),
+            efforts=efforts,
+            daily_budget=float(budget["daily"]) if budget.get("daily") is not None else None,
+            daily_token_budget=int(budget["daily_tokens"]) if budget.get("daily_tokens") is not None else None,
+            hard_daily_budget=bool(budget.get("hard", False)),
+            max_parallel=int(data.get("max_parallel", 4)),
+            catalog_ttl_hours=int(data.get("catalog_ttl_hours", 24)),
+            report_language=str(data.get("report_language", "en")),
+            family_pattern=pattern,
+            permissions=PermissionSettings(
+                review_allow=tuple(perms.get("review_allow", ())),
+                review_dirs=tuple(perms.get("review_dirs", ())),
+                work_deny=tuple(perms.get("work_deny", ())),
+            ),
+            eco=EcoSettings(
+                five_hour=float(eco.get("five_hour", 75.0)),
+                weekly=float(eco.get("weekly", 85.0)),
+                min_reset_minutes=int(eco.get("min_reset_minutes", 30)),
+                max_age_hours=int(eco.get("max_age_hours", 6)),
+            ),
+            codex=codex,
+            sources=sources,
+            warnings=tuple(warnings),
+            project=project,
+        )
+    except (TypeError, ValueError) as exc:
+        raise ConfigError(f"invalid value in your config: {exc}") from None

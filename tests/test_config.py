@@ -160,7 +160,7 @@ def test_unknown_runner_is_config_error():
 
 def test_codex_settings_defaults():
     codex = load_config(None).codex
-    assert (codex.auth, codex.binary, codex.wire_api) == ("api", "codex", "responses")
+    assert (codex.auth, codex.binary) == ("api", "codex")
 
 
 def test_codex_auth_invalid_is_config_error():

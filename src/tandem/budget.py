@@ -37,6 +37,12 @@ def estimate_cost(tokens: dict[str, int], info: ModelInfo) -> float | None:
             + writing * info.output_price) / 1_000_000
 
 
+def worst_case_cost(max_tokens: int | None, info: ModelInfo) -> float | None:
+    if max_tokens is None or info.output_price is None:
+        return None
+    return max_tokens * info.output_price / 1_000_000
+
+
 def worst_case(profile: Profile, info: ModelInfo) -> tuple[int | None, float | None]:
     if profile.max_tokens is None:
         return None, None
@@ -56,6 +62,13 @@ def spent_today() -> tuple[int, float, bool]:
         except (FileNotFoundError, json.JSONDecodeError):
             continue
         tokens += total_tokens(meta.get("tokens") or {})
+        if meta.get("unmetered"):
+            tokens += int(meta.get("assumed_tokens") or 0)
+            if meta.get("assumed_cost") is not None:
+                cost += float(meta["assumed_cost"])
+            elif meta.get("billing") != "subscription":
+                unknown = True
+            continue
         if meta.get("cost") is None:
             # A subscription run has no price by nature: not a gap in the estimate.
             unknown = unknown or (bool(meta.get("tokens")) and meta.get("billing") != "subscription")

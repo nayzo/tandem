@@ -177,3 +177,55 @@ def test_subscription_delegate_needs_no_provider(setup, monkeypatch, capsys):
     assert cli.main(["delegate", "--mode", "review", "--dir", str(repo), "--brief-file", str(brief)]) == 0
     meta = json.loads((run_dir_of(capsys.readouterr().out) / "meta.json").read_text())
     assert meta["billing"] == "subscription" and meta["cost"] is None and meta["model"] == "gpt-x"
+
+
+def test_key_in_brief_and_title_is_redacted(setup, capsys):
+    repo, brief = setup
+    brief.write_text("use key " + SENTINEL)
+    cli.main(["delegate", "--mode", "review", "--dir", str(repo), "--brief-file", str(brief), "--title", "t " + SENTINEL])
+    run_dir = run_dir_of(capsys.readouterr().out)
+    for name in ("meta.json", "brief.md", "live.log"):
+        assert SENTINEL not in (run_dir / name).read_text()
+
+
+def test_resume_refused_after_provider_change(setup, monkeypatch, capsys):
+    repo, brief = setup
+    use_codex(monkeypatch)
+    cli.main(["delegate", "--mode", "review", "--dir", str(repo), "--brief-file", str(brief)])
+    cfg = paths.config_dir() / "config.toml"
+    cfg.write_text(cfg.read_text().replace("gateway.example.test", "other.example.test"))
+    code = cli.main(["delegate", "--mode", "review", "--dir", str(repo), "--brief-file", str(brief), "--session", "th_fake"])
+    assert code == 2 and "provider" in capsys.readouterr().err
+
+
+def test_subscription_refused_without_chatgpt_login(setup, monkeypatch, capsys):
+    repo, brief = setup
+    use_codex(monkeypatch, '[runners.codex]\nauth = "chatgpt"\n')
+    cfg = paths.config_dir() / "config.toml"
+    cfg.write_text(cfg.read_text().replace('runner = "codex"\nfamily = "pro"\n', 'runner = "codex"\nmodel = "gpt-x"\n'))
+    monkeypatch.setenv("FAKE_CODEX_LOGIN", "apikey")
+    assert cli.main(["delegate", "--mode", "review", "--dir", str(repo), "--brief-file", str(brief)]) == 2
+    assert "ChatGPT" in capsys.readouterr().err
+
+
+def test_codex_run_without_usage_counts_the_worst_case(setup, monkeypatch, capsys):
+    repo, brief = setup
+    use_codex(monkeypatch)
+    cfg = paths.config_dir() / "config.toml"
+    cfg.write_text(cfg.read_text().replace('runner = "codex"\n', 'runner = "codex"\nmax_tokens = 10000\ntimeout = 1\n'))
+    monkeypatch.setenv("FAKE_CODEX_MODE", "nousage")
+    cli.main(["delegate", "--mode", "review", "--dir", str(repo), "--brief-file", str(brief)])
+    meta = json.loads((run_dir_of(capsys.readouterr().out) / "meta.json").read_text())
+    assert meta["status"] == "timeout" and meta["unmetered"] is True
+    assert budget.spent_today()[0] >= 10000
+
+
+def test_work_deny_noted_for_codex_work_only(setup):
+    from tandem import delegate
+    from tandem.config import load_config
+    cfg_file = paths.config_dir() / "config.toml"
+    cfg_file.write_text(cfg_file.read_text() + '[permissions]\nwork_deny = ["make deploy*"]\n')
+    cfg = load_config(None)
+    assert any("work_deny" in n for n in delegate.runner_notes(cfg, "codex", "work"))
+    assert delegate.runner_notes(cfg, "codex", "review") == []
+    assert delegate.runner_notes(cfg, "opencode", "work") == []

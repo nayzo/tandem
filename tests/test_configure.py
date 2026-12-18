@@ -91,3 +91,10 @@ def test_configure_interactive_eco_and_budget(monkeypatch):
     assert cli.main(["configure"]) == 0
     cfg = load_config(None)
     assert (cfg.eco.five_hour, cfg.eco.weekly, cfg.daily_budget) == (70, 90, 3.5)
+
+
+def test_apply_restores_on_value_error():
+    path = write()
+    with pytest.raises(ConfigError):
+        configure.apply([("budget.daily", "abc")])
+    assert path.read_text() == BASE

@@ -50,4 +50,4 @@ def test_command_unchanged(tmp_path):
                        "--dir", str(tmp_path), "--title", "tandem: T", "--session", "ses_9", "--file", "/x/a.md",
                        "--file", str(run_dir / "brief.md"), "--", "Follow the instructions in the attached brief.md."]
     assert OC.stdin(req, run_dir) is None
-    assert OC.env(req)["OPENCODE_DISABLE_PROJECT_CONFIG"] == "1"
+    assert OC.env(req, run_dir)["OPENCODE_DISABLE_PROJECT_CONFIG"] == "1"

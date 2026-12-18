@@ -183,7 +183,9 @@ def _codex_setup(profiles: dict[str, dict], interactive: bool, provider_less: bo
     if env.codex is None and not provider_less:
         return None
     default = "all" if provider_less or env.opencode is None else ""
-    if interactive:
+    if provider_less:
+        codex_profiles = "all"  # without a provider, a profile left on OpenCode could never run
+    elif interactive:
         codex_profiles = _ask("profiles to run with Codex (comma list, all, or empty for none)", codex_profiles or default)
     chosen = PROFILE_ORDER if (codex_profiles or default) == "all" else tuple(
         n.strip() for n in (codex_profiles if codex_profiles is not None else default).split(",") if n.strip())

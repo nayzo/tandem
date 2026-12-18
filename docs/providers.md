@@ -64,8 +64,8 @@ Profiles left on OpenCode still use the `[provider]`. `tandem doctor` checks the
 ## Codex through your provider
 
 With `auth = "api"` (the default) Codex uses the `[provider]` and its key, read from the variable named by
-`key_env`; prices come from the catalog as for OpenCode. Codex speaks the Responses API by default: if your gateway
-answers 404 on `/v1/responses`, set `wire_api = "chat"` in `[runners.codex]`.
+`key_env`; prices come from the catalog as for OpenCode. Codex only speaks the Responses API: your provider must offer
+`/v1/responses` (LiteLLM, OpenAI and OpenRouter do).
 
 ## Local models with Ollama
 

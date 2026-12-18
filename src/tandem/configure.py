@@ -19,7 +19,7 @@ SECTIONS = {
     "provider": {"preset", "base_url", "key_env", "unreachable_hint"},
     "models": {"allow", "deny", "efforts"},
     "budget": {"daily", "daily_tokens", "hard"},
-    "runners.codex": {"auth", "binary", "wire_api"},
+    "runners.codex": {"auth", "binary"},
     "permissions": {"review_allow", "review_dirs", "work_deny"},
     "eco": {"five_hour", "weekly", "min_reset_minutes", "max_age_hours"},
 }
@@ -125,7 +125,7 @@ def apply(changes: list[tuple[str, Any]]) -> None:
     path.write_text(text)
     try:
         load_config(None)
-    except (ConfigError, tomllib.TOMLDecodeError) as exc:
+    except (ConfigError, tomllib.TOMLDecodeError, ValueError, TypeError) as exc:
         path.write_text(before)
         raise ConfigError(str(exc)) from None
 
@@ -148,7 +148,7 @@ def interactive() -> int:
         if not target:
             return 0
         if target == "codex":
-            section, keys, current = "runners.codex", ["auth", "binary", "wire_api"], config.codex.__dict__
+            section, keys, current = "runners.codex", ["auth", "binary"], config.codex.__dict__
         elif target == "eco":
             section, keys, current = "eco", sorted(SECTIONS["eco"]), config.eco.__dict__
         elif target == "budget":
@@ -168,7 +168,7 @@ def interactive() -> int:
                 print(f"unknown setting: {key}")
                 continue
             options = {"runner": list(RUNNERS), "effort": [e for e in EFFORT_ORDER if e in config.efforts],
-                       "auth": ["api", "chatgpt"], "wire_api": ["responses", "chat"],
+                       "auth": ["api", "chatgpt"],
                        "on_missing": ["fallback", "fail"]}.get(key, [])
             shown = current.get(key)
             raw = _choose(f"{key}", options, None if shown is None else str(shown))

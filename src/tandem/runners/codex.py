@@ -7,6 +7,7 @@ provider comes from tandem's config and the key stays in the environment variabl
 
 from __future__ import annotations
 
+import os
 import shutil
 from pathlib import Path
 
@@ -24,9 +25,12 @@ def _toml(value: str) -> str:
 
 class Codex:
     name = "Codex"
+    usage_at_end = True
 
     def binary(self, config) -> str | None:
-        return shutil.which(config.codex.binary)
+        # Absolute: the run starts in the project directory, where a relative path would name another file.
+        found = shutil.which(config.codex.binary)
+        return os.path.abspath(found) if found else None
 
     def command(self, req, run_dir: Path) -> list[str]:
         config = req.config
@@ -38,12 +42,17 @@ class Codex:
             cmd.append("--no-subagents")  # on resume, the thread keeps the choice made at its start
         if req.choice.effort != "none":
             cmd += ["-c", f"model_reasoning_effort={_toml(req.choice.effort)}"]
+        if req.mode == "work":
+            # workspace-write also opens /tmp and $TMPDIR: temporary files go to the run directory instead.
+            cmd += ["-c", "sandbox_workspace_write.exclude_slash_tmp=true",
+                    "-c", "sandbox_workspace_write.exclude_tmpdir_env_var=true", "--add-dir", str(run_dir / "tmp")]
+        if config.codex.auth == "chatgpt":
+            cmd += ["-c", 'forced_login_method="chatgpt"']  # never bill an API key stored in Codex's login
         if config.codex.auth == "api":
             prefix = f"model_providers.{PROVIDER_ID}"
             cmd += ["-c", f"model_provider={_toml(PROVIDER_ID)}",
                     "-c", f"{prefix}.name={_toml(PROVIDER_ID)}",
-                    "-c", f"{prefix}.base_url={_toml(config.provider.base_url + '/v1')}",
-                    "-c", f"{prefix}.wire_api={_toml(config.codex.wire_api)}"]
+                    "-c", f"{prefix}.base_url={_toml(config.provider.base_url + '/v1')}"]
             if config.provider.key_env:
                 cmd += ["-c", f"{prefix}.env_key={_toml(config.provider.key_env)}"]
         # exec options go before `resume`: the subcommand refuses --cd and --sandbox after it
@@ -51,8 +60,12 @@ class Codex:
             cmd += ["resume", req.session]
         return cmd + ["-"]  # the prompt comes on stdin: no per-argument size limit
 
-    def env(self, req) -> dict[str, str]:
-        return {}
+    def env(self, req, run_dir: Path) -> dict[str, str]:
+        if req.mode != "work":
+            return {}
+        tmp = run_dir / "tmp"
+        tmp.mkdir(parents=True, exist_ok=True)
+        return {"TMPDIR": str(tmp), "TMP": str(tmp), "TEMP": str(tmp)}
 
     def stdin(self, req, run_dir: Path) -> str | None:
         text = (run_dir / "brief.md").read_text()
@@ -74,12 +87,14 @@ class Codex:
             cached = int(usage.get("cached_input_tokens", 0) or 0)
             return [Tokens(int(usage.get("input_tokens", 0) or 0) - cached, int(usage.get("output_tokens", 0) or 0),
                            0, cached)]
-        if kind in ("turn.failed", "error"):
-            error = event.get("error", event.get("message", event))
+        if kind == "error":  # Codex retries after these: only turn.failed ends the run in error
+            return [Action("warning: " + short(event.get("message", event), 200))]
+        if kind == "turn.failed":
+            error = event.get("error", event)
             message = error.get("message", error) if isinstance(error, dict) else error
             text = "Codex error: " + short(message, 200)
-            if "responses" in str(message) or "404" in str(message):
-                text += ' (a gateway without the Responses API needs [runners.codex] wire_api = "chat")'
+            if "responses" in str(message):
+                text += " (Codex needs a provider that offers the Responses API, /v1/responses)"
             return [Failure(text)]
         if kind != "item.completed":
             return []

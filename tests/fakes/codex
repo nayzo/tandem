@@ -6,6 +6,8 @@ if args[:1] == ["--version"]:
     print("codex-cli 9.9.9"); sys.exit(0)
 if args[:2] == ["login", "status"]:
     ok = os.environ.get("FAKE_CODEX_LOGGED_IN", "1") == "1"
+    if os.environ.get("FAKE_CODEX_LOGIN") == "apikey":
+        print("Logged in using an API key - sk-...1234"); sys.exit(0)
     print("Logged in using ChatGPT" if ok else "Not logged in"); sys.exit(0 if ok else 1)
 if args[:1] == ["sandbox"]:
     if os.environ.get("FAKE_CODEX_SANDBOX", "1") != "1":
@@ -20,6 +22,9 @@ if mode == "silent":
     time.sleep(30); sys.exit(0)
 emit({"type": "thread.started", "thread_id": "th_fake"})
 emit({"type": "turn.started"})
+if mode == "nousage":
+    emit({"type": "item.completed", "item": {"id": "i1", "type": "command_execution", "command": "ls", "exit_code": 0}})
+    time.sleep(30); sys.exit(0)
 if mode == "error":
     emit({"type": "turn.failed", "error": {"message": "unexpected status 404 Not Found: /v1/responses"}})
     print("boom", file=sys.stderr); sys.exit(1)

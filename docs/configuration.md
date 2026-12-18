@@ -142,7 +142,6 @@ Used by profiles with `runner = "codex"`.
 | --- | --- | --- |
 | `auth` | `"api"` | `api`: the `[provider]` above, its key and catalog prices; `chatgpt`: your `codex login` |
 | `binary` | `"codex"` | the Codex executable, a name on PATH or a path |
-| `wire_api` | `"responses"` | `chat` for a gateway that does not offer the Responses API |
 
 With `auth = "chatgpt"` there is no catalog: every Codex profile must pin `model`, and runs are counted in tokens only
 (`daily_tokens`, `max_tokens`); `tandem cost` shows them as `subscription`. Codex reports its tokens at the end of a
