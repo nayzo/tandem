@@ -1,0 +1,99 @@
+"""`codex exec --json`: Codex CLI with its OS sandbox (read-only for review, workspace-write for work).
+
+The user's Codex config and rules are ignored; every setting tandem relies on is passed with `-c`. With API auth the
+provider comes from tandem's config and the key stays in the environment variable Codex is told to read
+(`env_key`), never in an argument. With ChatGPT auth Codex uses the developer's `codex login`.
+"""
+
+from __future__ import annotations
+
+import shutil
+from pathlib import Path
+
+from tandem.runners.base import Action, Failure, Started, Text, Tokens, Update
+
+PROVIDER_ID = "tandem"
+SANDBOX = {"review": "read-only", "work": "workspace-write"}
+EVENT_TYPES = {"thread.started", "turn.started", "turn.completed", "turn.failed", "item.started", "item.updated",
+               "item.completed", "error"}
+
+
+def _toml(value: str) -> str:
+    return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+class Codex:
+    name = "Codex"
+
+    def binary(self, config) -> str | None:
+        return shutil.which(config.codex.binary)
+
+    def command(self, req, run_dir: Path) -> list[str]:
+        config = req.config
+        cmd = [self.binary(config) or config.codex.binary, "exec"]
+        if req.session:
+            cmd += ["resume", req.session]
+        cmd += ["--json", "--ignore-user-config", "--ignore-rules", "--skip-git-repo-check",
+                "--cd", str(req.project_dir), "--model", req.choice.model, "--sandbox", SANDBOX[req.mode],
+                "-c", 'approval_policy="never"', "-c", 'web_search="disabled"',
+                "-c", "sandbox_workspace_write.network_access=false"]
+        if req.choice.effort != "none":
+            cmd += ["-c", f"model_reasoning_effort={_toml(req.choice.effort)}"]
+        if config.codex.auth == "api":
+            prefix = f"model_providers.{PROVIDER_ID}"
+            cmd += ["-c", f"model_provider={_toml(PROVIDER_ID)}",
+                    "-c", f"{prefix}.name={_toml(PROVIDER_ID)}",
+                    "-c", f"{prefix}.base_url={_toml(config.provider.base_url + '/v1')}",
+                    "-c", f"{prefix}.wire_api={_toml(config.codex.wire_api)}"]
+            if config.provider.key_env:
+                cmd += ["-c", f"{prefix}.env_key={_toml(config.provider.key_env)}"]
+        return cmd + ["-"]  # the prompt comes on stdin: no per-argument size limit
+
+    def env(self, req) -> dict[str, str]:
+        return {}
+
+    def stdin(self, req, run_dir: Path) -> str | None:
+        text = (run_dir / "brief.md").read_text()
+        if req.attachments:
+            listed = "\n".join(f"- {path}" for path in req.attachments)
+            text += f"\n\n# Attached files\n\nRead these files, they are part of the brief:\n\n{listed}\n"
+        return text
+
+    def parse(self, event: dict) -> list[Update] | None:
+        kind = event.get("type")
+        if kind not in EVENT_TYPES:
+            return None
+        from tandem.runner import short
+
+        if kind == "thread.started" and event.get("thread_id"):
+            return [Started(str(event["thread_id"]))]
+        if kind == "turn.completed":
+            usage = event.get("usage", {}) or {}
+            cached = int(usage.get("cached_input_tokens", 0) or 0)
+            return [Tokens(int(usage.get("input_tokens", 0) or 0) - cached, int(usage.get("output_tokens", 0) or 0),
+                           0, cached)]
+        if kind in ("turn.failed", "error"):
+            error = event.get("error", event.get("message", event))
+            message = error.get("message", error) if isinstance(error, dict) else error
+            text = "Codex error: " + short(message, 200)
+            if "responses" in str(message) or "404" in str(message):
+                text += ' (a gateway without the Responses API needs [runners.codex] wire_api = "chat")'
+            return [Failure(text)]
+        if kind != "item.completed":
+            return []
+        item = event.get("item", {}) or {}
+        kind = item.get("type")
+        if kind == "agent_message" and item.get("text"):
+            return [Text(item["text"])]
+        if kind == "command_execution":
+            code = item.get("exit_code")
+            return [Action(f"shell: {short(item.get('command', ''))}" + ("" if code is None else f" [exit {code}]"))]
+        if kind == "file_change":
+            changed = ", ".join(str(c.get("path", "?")) for c in item.get("changes", []) or [])
+            return [Action(f"edit: {short(changed)}")]
+        if kind == "error":
+            return [Action(f"warning: {short(item.get('message', ''))}")]
+        return []
+
+
+ADAPTER = Codex()

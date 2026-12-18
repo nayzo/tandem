@@ -16,6 +16,7 @@ from tandem.http import HttpError
 from tandem.catalog import ProviderAuthError, ProviderUnreachable, load_catalog
 from tandem.config import ConfigError, load_config, project_context
 from tandem.context import attachments, is_linked_worktree
+from tandem.runners import get as get_adapter
 from tandem.selection import SelectionError, choose
 
 OK, FAILED, USAGE, UNREACHABLE = 0, 1, 2, 3
@@ -58,7 +59,14 @@ def session_origin(session: str) -> dict | None:
     return None
 
 
-def _check_usage(args: argparse.Namespace, project_dir: Path) -> None:
+def _check_runner(config, runner: str) -> None:
+    if get_adapter(runner).binary(config) is None:
+        name = config.codex.binary if runner == "codex" else runner
+        hint = " (or set [runners.codex] binary)" if runner == "codex" else ""
+        raise UsageError(f"{name} not found on PATH: install it{hint}, then run `tandem doctor`")
+
+
+def _check_usage(args: argparse.Namespace, project_dir: Path, runner: str = "opencode") -> None:
     if not project_dir.is_dir():
         raise UsageError(f"--dir {project_dir} is not a directory")
     if not args.brief_file.is_file():
@@ -74,6 +82,9 @@ def _check_usage(args: argparse.Namespace, project_dir: Path) -> None:
             raise UsageError(f"session {args.session} not found in tandem's runs")
         if Path(origin.get("dir", "")).resolve() != project_dir or origin.get("mode") != args.mode:
             raise UsageError(f"session {args.session} belongs to {origin.get('mode')} mode in {origin.get('dir')}: resume it there")
+        if origin.get("runner", "opencode") != runner:
+            raise UsageError(f"session {args.session} was started with {origin.get('runner', 'opencode')}, "
+                             f"this profile runs {runner}: use a profile with the same runner")
 
 
 def handle(args: argparse.Namespace) -> int:
@@ -81,10 +92,14 @@ def handle(args: argparse.Namespace) -> int:
     title = args.title or args.brief_file.stem
     try:
         config = load_config(project_dir)
-        _check_usage(args, project_dir)
+        profile_name = args.profile or DEFAULT_PROFILE[args.mode]
+        if profile_name not in config.profiles:
+            raise UsageError(f"unknown profile {profile_name!r} (profiles: {', '.join(config.profiles)})")
+        runner_name = config.profiles[profile_name].runner
+        _check_usage(args, project_dir, runner_name)
+        _check_runner(config, runner_name)
         files, file_warnings = attachments(project_dir, list(args.attach))
         catalog = load_catalog(config)
-        profile_name = args.profile or DEFAULT_PROFILE[args.mode]
         choice = choose(config, profile_name, catalog, flag_model=args.model, flag_effort=args.effort)
         profile = config.profiles[profile_name]
         context, context_warnings = project_context(project_dir)
@@ -119,7 +134,7 @@ def handle(args: argparse.Namespace) -> int:
             mode=args.mode, project_dir=project_dir, brief=args.brief_file.read_text(), title=title,
             profile=profile_name, choice=choice, config=config, attachments=files, session=args.session,
             timeout=args.timeout or profile.timeout, project_context=context, max_tokens=profile.max_tokens,
-            warnings=warnings,
+            warnings=warnings, runner=runner_name,
         ), run_dir)
     finally:
         budget.release(os.getpid())

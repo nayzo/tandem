@@ -101,3 +101,64 @@ def test_concurrent_admission_lets_only_one_pass(setup, tmp_path):
     procs = [subprocess.Popen(cmd, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) for _ in range(2)]
     codes = sorted(p.wait(timeout=60) for p in procs)
     assert codes == [0, 2]
+
+
+def use_codex(monkeypatch, extra=""):
+    cfg = paths.config_dir() / "config.toml"
+    cfg.write_text(cfg.read_text().replace("[profiles.review]\n", "[profiles.review]\nrunner = \"codex\"\n") + extra)
+    monkeypatch.setenv("FAKE_CODEX_MODE", "ok")
+
+
+def run_dir_of(out: str) -> Path:
+    return Path(out.splitlines()[0].removeprefix("RUN_DIR="))
+
+
+def test_codex_review_ok(setup, monkeypatch, capsys):
+    repo, brief = setup
+    use_codex(monkeypatch)
+    assert cli.main(["delegate", "--mode", "review", "--dir", str(repo), "--brief-file", str(brief)]) == 0
+    run_dir = run_dir_of(capsys.readouterr().out)
+    meta = json.loads((run_dir / "meta.json").read_text())
+    assert meta["runner"] == "codex" and meta["session_id"] == "th_fake" and meta["status"] == "ok"
+    assert "All good." in (run_dir / "result.md").read_text()
+    assert "shell: git diff [exit 0]" in (run_dir / "live.log").read_text()
+
+
+def test_codex_leak_is_redacted(setup, monkeypatch, capsys):
+    repo, brief = setup
+    use_codex(monkeypatch)
+    monkeypatch.setenv("FAKE_CODEX_MODE", "leak")
+    cli.main(["delegate", "--mode", "review", "--dir", str(repo), "--brief-file", str(brief)])
+    out = capsys.readouterr().out
+    assert SENTINEL not in out
+    run_dir = run_dir_of(out)
+    for name in ("meta.json", "live.log", "brief.md", "events.jsonl", "result.md", "stderr.log"):
+        assert SENTINEL not in (run_dir / name).read_text()
+
+
+def test_codex_missing_binary_is_usage_error(setup, monkeypatch, capsys):
+    repo, brief = setup
+    use_codex(monkeypatch, '[runners.codex]\nbinary = "codex-not-installed"\n')
+    assert cli.main(["delegate", "--mode", "review", "--dir", str(repo), "--brief-file", str(brief)]) == 2
+    err = capsys.readouterr().err
+    assert "codex-not-installed" in err and "runners.codex" in err
+
+
+def test_session_of_other_runner_refused(setup, monkeypatch, capsys):
+    repo, brief = setup
+    cli.main(["delegate", "--mode", "review", "--dir", str(repo), "--brief-file", str(brief)])
+    use_codex(monkeypatch)
+    code = cli.main(["delegate", "--mode", "review", "--dir", str(repo), "--brief-file", str(brief), "--session", "ses_fake"])
+    assert code == 2 and "opencode" in capsys.readouterr().err
+
+
+def test_codex_over_cap_reported_after_run(setup, monkeypatch, capsys):
+    repo, brief = setup
+    use_codex(monkeypatch)
+    cfg = paths.config_dir() / "config.toml"
+    cfg.write_text(cfg.read_text().replace('runner = "codex"\n', 'runner = "codex"\nmax_tokens = 10000\n'))
+    monkeypatch.setenv("FAKE_CODEX_MODE", "big")
+    assert cli.main(["delegate", "--mode", "review", "--dir", str(repo), "--brief-file", str(brief)]) == 1
+    run_dir = run_dir_of(capsys.readouterr().out)
+    assert json.loads((run_dir / "meta.json").read_text())["status"] == "budget"
+    assert "All good." in (run_dir / "result.md").read_text()
