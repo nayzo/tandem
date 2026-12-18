@@ -12,6 +12,7 @@ from pathlib import Path
 from tandem import http, probe
 from tandem.catalog import Catalog, ProviderAuthError, ProviderUnreachable, load_catalog
 from tandem.config import Config
+from tandem.detect import detect
 from tandem.opencode_config import AGENTS
 from tandem.selection import SelectionError, choose, is_subscription, proposals
 
@@ -58,36 +59,22 @@ def _price(value: float | None) -> str:
 
 
 def codex_check(config: Config) -> int:
-    """Codex section: binary, version, and the ChatGPT login when a subscription is used. Returns the problems."""
+    """Codex section: binary, version, sandbox, and the ChatGPT login when a subscription is used. Returns the problems."""
     _section("Codex")
-    binary = shutil.which(config.codex.binary)
-    if binary is None:
+    env = detect(config)
+    if env.codex is None:
         print(f"  {config.codex.binary} not found: install Codex CLI or set [runners.codex] binary")
         return 1
-    try:
-        version = subprocess.run([binary, "--version"], capture_output=True, text=True, timeout=20).stdout.strip()
-    except (OSError, subprocess.SubprocessError):
-        version = "?"
-    print(f"  {version or '?'}, auth {config.codex.auth}")
+    print(f"  {env.codex}, auth {config.codex.auth}")
     problems = 0
-    try:
-        sandbox = subprocess.run([binary, "sandbox", "--", "true"], capture_output=True, text=True, timeout=30)
-        sandbox_ok, detail = sandbox.returncode == 0, (sandbox.stderr or sandbox.stdout).strip()
-    except (OSError, subprocess.SubprocessError) as exc:
-        sandbox_ok, detail = False, str(exc)
-    if not sandbox_ok:
-        print(f"  sandbox does not start ({detail[:160]}): every command of a Codex delegate will be denied, "
+    if not env.codex_sandbox:
+        print(f"  sandbox does not start ({env.sandbox_detail}): every command of a Codex delegate will be denied, "
               "see docs/security.md (Codex sandbox on Linux)")
         problems += 1
-    if config.codex.auth != "chatgpt":
-        return problems
-    try:
-        logged = subprocess.run([binary, "login", "status"], capture_output=True, text=True, timeout=20).returncode == 0
-    except (OSError, subprocess.SubprocessError):
-        logged = False
-    if not logged:
+    if config.codex.auth == "chatgpt" and not env.codex_logged_in:
         print("  not logged in: run `codex login` with your ChatGPT account")
-    return problems + (0 if logged else 1)
+        problems += 1
+    return problems
 
 
 def run(config: Config, probe_model: str | None = None) -> int:

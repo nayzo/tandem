@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import sys
 from pathlib import Path
 
 from tandem.cli import command
@@ -138,18 +139,39 @@ def _cost(args: argparse.Namespace) -> int:
 
 
 def _config_configure(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("action", choices=("show",))
+    parser.add_argument("action", choices=("show", "set", "unset"))
+    parser.add_argument("key", nargs="?", help="set/unset: dotted key, e.g. profiles.code.runner")
+    parser.add_argument("value", nargs="?", help="set: the value (TOML literal or plain text)")
     parser.add_argument("--profiles", action="store_true", help="only the profiles, their task and resolved model")
     parser.add_argument("--dir", type=Path, default=None, help="project whose overlay to apply (default: current directory)")
 
 
-@command("config", "config show [--profiles]: effective values and where each comes from", _config_configure)
+@command("config", "config show [--profiles] | set KEY VALUE | unset KEY: read or change your config", _config_configure)
 def _config(args: argparse.Namespace) -> int:
     from tandem import reports
     from tandem.config import ConfigError, load_config
+    if args.action in ("set", "unset"):
+        from tandem import configure
+        if not args.key or (args.action == "set" and args.value is None):
+            print(f"tandem: config {args.action} needs a key" + (" and a value" if args.action == "set" else ""), file=sys.stderr)
+            return 2
+        value = configure.UNSET if args.action == "unset" else configure.parse_value(args.value)
+        try:
+            configure.apply([(args.key, value)])
+        except ConfigError as exc:
+            print(f"tandem: {exc}", file=sys.stderr)
+            return 2
+        print(f"{args.key} {'removed' if args.action == 'unset' else 'set'} in your config")
+        return 0
     try:
         config = load_config((args.dir or Path.cwd()).resolve())
     except ConfigError as exc:
         print(f"tandem: {exc}")
         return 2
     return reports.config_show(config, args.profiles)
+
+
+@command("configure", "change profiles and Codex settings interactively (your config file, validated)", lambda p: None)
+def _configure(args: argparse.Namespace) -> int:
+    from tandem import configure
+    return configure.interactive()
