@@ -75,7 +75,9 @@ In Claude Code:
 ```
 
 The plugin brings the skill, the economy hooks, the `tandem` command (Claude runs it from its own folder with your
-Python) and `/tandem:setup`, `/tandem:doctor`, `/tandem:cost`, `/tandem:eco`. `/tandem:setup` checks your machine,
+Python) and `/tandem:setup`, `/tandem:review`, `/tandem:doctor`, `/tandem:cost`, `/tandem:eco`. `/tandem:review` cross-reviews
+your branch before a pull request: a delegate reviews the whole diff while Claude checks the risky parts, then Claude
+gives one verdict. `/tandem:setup` checks your machine,
 writes your config on first use and installs the status line, the one thing a plugin cannot set itself. Put your
 provider key in `~/.config/tandem/.env` yourself (`MY_PROVIDER_KEY=...`), never in the chat. `/plugin update tandem`
 updates everything at once; your config in `~/.config/tandem/` is never touched.
@@ -109,7 +111,7 @@ how to delegate.
 
 | Command | What it does |
 | --- | --- |
-| `/tandem:setup`, `/tandem:doctor`, `/tandem:cost`, `/tandem:eco` | the plugin's commands, inside Claude Code |
+| `/tandem:setup`, `/tandem:review [base]`, `/tandem:doctor`, `/tandem:cost`, `/tandem:eco` | the plugin's commands, inside Claude Code |
 | `tandem init` / `uninstall` | write your config from the provider's catalog, link the Claude skill, optional hooks (`--statusline`: the status line without the hooks) |
 | `tandem doctor [--probe MODEL]` | check everything; list models, prices, what each profile resolves to, proposals |
 | `tandem models sync` | refresh the catalog now (it refreshes itself every 24 h) and list proposals |

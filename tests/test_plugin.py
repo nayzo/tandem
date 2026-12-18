@@ -46,7 +46,7 @@ def manifest(name):
 
 
 def test_plugin_version_matches_package():
-    assert manifest("plugin.json")["version"] == tandem.__version__ == "0.3.0"
+    assert manifest("plugin.json")["version"] == tandem.__version__ == "0.3.1"
 
 
 def test_plugin_paths_exist():
@@ -124,3 +124,11 @@ def test_session_start_hook_matches_resume():
 def test_setup_command_covers_subscription_and_waits_for_success():
     text = (ROOT / "commands" / "setup.md").read_text()
     assert "--codex-model" in text and "--base-url" in text and "stop" in text.lower()
+
+
+def test_review_command_runs_a_background_cross_review():
+    text = (ROOT / "commands" / "review.md").read_text()
+    assert "tandem delegate --mode review --profile review" in text
+    assert "background" in text and "merge-base" in text
+    assert "--session" in text  # one round of debate on disagreements
+    assert "commit" in text.lower()  # it must say it never commits or pushes
