@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "tandem-delegate"
 dynamic = ["version"]
-description = "Let Claude Code orchestrate and delegate bounded tasks to other models through OpenCode, within budgets you set."
+description = "Let Claude Code orchestrate and delegate bounded tasks to other models through OpenCode or Codex CLI, within budgets you set."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]

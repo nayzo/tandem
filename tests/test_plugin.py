@@ -39,3 +39,52 @@ def test_wrapper_refuses_old_python(tmp_path):
     fake.chmod(0o755)
     out = run([str(WRAPPER), "--version"], env={"TANDEM_PYTHON": str(fake)})
     assert out.returncode == 2 and "Python 3.11" in out.stderr
+
+
+def manifest(name):
+    return json.loads((ROOT / ".claude-plugin" / name).read_text())
+
+
+def test_plugin_version_matches_package():
+    assert manifest("plugin.json")["version"] == tandem.__version__ == "0.3.0"
+
+
+def test_plugin_paths_exist():
+    skills = ROOT / manifest("plugin.json")["skills"]
+    assert (skills / "tandem" / "SKILL.md").is_file()
+    market = manifest("marketplace.json")
+    assert market["name"] == "tandem" and market["plugins"][0]["name"] == "tandem"
+    assert market["plugins"][0]["source"] == "./"
+
+
+def hook_commands():
+    hooks = json.loads((ROOT / "hooks" / "hooks.json").read_text())["hooks"]
+    return {event: [h["command"] for e in entries for h in e["hooks"]] for event, entries in hooks.items()}
+
+
+def test_hooks_call_bin_tandem_quoted():
+    assert hook_commands() == {
+        "SessionStart": ['"${CLAUDE_PLUGIN_ROOT}/bin/tandem" hook session-start'],
+        "UserPromptSubmit": ['"${CLAUDE_PLUGIN_ROOT}/bin/tandem" hook prompt-submit'],
+    }
+
+
+def test_hooks_run_from_a_path_with_spaces(tmp_path):
+    root = tmp_path / "my plugins" / "tandem"
+    shutil.copytree(ROOT / "bin", root / "bin")
+    shutil.copytree(ROOT / "src", root / "src", ignore=shutil.ignore_patterns("__pycache__"))
+    for commands in hook_commands().values():
+        for command in commands:
+            out = run(["sh", "-c", command.replace("${CLAUDE_PLUGIN_ROOT}", str(root))], input="{}",
+                      env={"HOME": str(tmp_path), "XDG_CONFIG_HOME": str(tmp_path / "cfg"),
+                           "XDG_STATE_HOME": str(tmp_path / "state")})
+            assert out.returncode == 0, out.stderr
+
+
+def test_commands_never_interactive():
+    for path in (ROOT / "commands").glob("*.md"):
+        text = path.read_text()
+        assert "tandem configure" not in text, path.name
+        for line in text.splitlines():
+            if "tandem init" in line:
+                assert "--yes" in line, f"{path.name}: {line}"

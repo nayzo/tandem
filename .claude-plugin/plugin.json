@@ -1,0 +1,21 @@
+{
+  "name": "tandem",
+  "version": "0.3.0",
+  "description": "Let Claude Code orchestrate and delegate bounded tasks to other models through OpenCode or Codex CLI, within budgets you set.",
+  "author": {
+    "name": "nayzo"
+  },
+  "homepage": "https://github.com/nayzo/tandem",
+  "repository": "https://github.com/nayzo/tandem",
+  "license": "MIT",
+  "keywords": [
+    "delegation",
+    "opencode",
+    "codex",
+    "litellm",
+    "agents",
+    "budget"
+  ],
+  "skills": "./src/tandem/assets/skills",
+  "icon": "./.claude-plugin/icon.png"
+}

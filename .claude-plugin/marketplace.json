@@ -1,0 +1,14 @@
+{
+  "name": "tandem",
+  "owner": {
+    "name": "nayzo"
+  },
+  "description": "tandem: Claude Code orchestrates, other models do the bounded, token-heavy work.",
+  "plugins": [
+    {
+      "name": "tandem",
+      "source": "./",
+      "description": "Let Claude Code orchestrate and delegate bounded tasks to other models through OpenCode or Codex CLI, within budgets you set."
+    }
+  ]
+}
