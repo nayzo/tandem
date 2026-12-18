@@ -1,0 +1,21 @@
+#!/bin/sh
+# Runs the tandem bundled next to this script (Claude Code plugin, or a git checkout) with Python 3.11+.
+set -e
+self=$0
+while [ -L "$self" ]; do
+    target=$(readlink "$self")
+    case $target in
+        /*) self=$target ;;
+        *) self=$(dirname "$self")/$target ;;
+    esac
+done
+root=$(cd "$(dirname "$self")/.." && pwd -P)
+
+for py in ${TANDEM_PYTHON:-python3.13 python3.12 python3.11 python3}; do
+    if command -v "$py" >/dev/null 2>&1 &&
+        [ "$("$py" -c 'import sys; print(sys.version_info >= (3, 11))' 2>/dev/null)" = "True" ]; then
+        PYTHONPATH="$root/src${PYTHONPATH:+:$PYTHONPATH}" exec "$py" -m tandem "$@"
+    fi
+done
+echo "tandem: needs Python 3.11 or newer on PATH (or set TANDEM_PYTHON)" >&2
+exit 2
