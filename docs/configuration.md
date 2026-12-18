@@ -197,6 +197,13 @@ Economy mode turns on when Claude's own quota is high, so Claude delegates more.
 
 Maps a checkout path to a project name for the overlays: `"~/code/my-service" = "my-service"`.
 
+## Plugin
+
+The Claude Code plugin reads the same files: nothing in this page changes. It lives in Claude Code's plugin cache, a
+new folder per version; tandem's SessionStart hook points the status line at the current one after `/plugin update`
+(after a backup of `settings.json`, touching only tandem's own entry). `tandem doctor` says whether tandem runs as
+the plugin or the package, and warns when both installed the skill or the hooks.
+
 ## Files
 
 - Config: `~/.config/tandem/` (`config.toml`, `.env`, `projects/`).

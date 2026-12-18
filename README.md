@@ -64,6 +64,26 @@ Requirements: Python 3.11+, macOS or Linux, Claude Code, and at least one runner
 - or [Codex CLI](https://github.com/openai/codex), with the same kind of provider or your ChatGPT subscription
   (`codex login`). Set `runner = "codex"` on the profiles that should use it.
 
+### As a Claude Code plugin (recommended)
+
+In Claude Code:
+
+```text
+/plugin marketplace add nayzo/tandem
+/plugin install tandem@tandem
+/tandem:setup
+```
+
+The plugin brings the skill, the economy hooks, the `tandem` command (Claude runs it from its own folder with your
+Python) and `/tandem:setup`, `/tandem:doctor`, `/tandem:cost`, `/tandem:eco`. `/tandem:setup` checks your machine,
+writes your config on first use and installs the status line, the one thing a plugin cannot set itself. Put your
+provider key in `~/.config/tandem/.env` yourself (`MY_PROVIDER_KEY=...`), never in the chat. `/plugin update tandem`
+updates everything at once; your config in `~/.config/tandem/` is never touched.
+
+### As a Python package
+
+For `tandem` in your own terminal, or without the plugin:
+
 ```bash
 uv tool install git+https://github.com/nayzo/tandem     # or: pipx install git+https://github.com/nayzo/tandem
 echo 'MY_PROVIDER_KEY=...' >> ~/.config/tandem/.env      # or export it in your shell
@@ -71,19 +91,25 @@ tandem init                                              # detects OpenCode and 
 tandem doctor                                            # checks OpenCode, the provider and each profile
 ```
 
-`tandem init --hooks` also installs a status line and the economy hooks. The status line shows Claude's quota (5 hours
+Use one install for Claude: with the plugin, do not also run `tandem init --hooks` (`tandem doctor` warns when both
+are there). The package alone in your terminal next to the plugin is fine.
+
+### Status line and economy mode
+
+`tandem init --hooks` (package) or `/tandem:setup` (plugin) installs the status line. The status line shows Claude's quota (5 hours
 and week, with the reset time), the economy mode, running delegations, and today's estimated spend against your daily
 budget (`$0.42/5.00 today`, yellow from 80 %, red past it). Economy mode turns on by itself at 75 % of the 5-hour
 window or 85 % of the week; change the thresholds in `[eco]` or with `tandem configure`. `tandem uninstall` removes exactly what init installed.
 
-Then ask Claude for something worth delegating ("review this branch with tandem"). The skill linked by `init` tells
-Claude when and how to delegate.
+Then ask Claude for something worth delegating ("review this branch with tandem"). The skill tells Claude when and
+how to delegate.
 
 ## Commands
 
 | Command | What it does |
 | --- | --- |
-| `tandem init` / `uninstall` | write your config from the provider's catalog, link the Claude skill, optional hooks |
+| `/tandem:setup`, `/tandem:doctor`, `/tandem:cost`, `/tandem:eco` | the plugin's commands, inside Claude Code |
+| `tandem init` / `uninstall` | write your config from the provider's catalog, link the Claude skill, optional hooks (`--statusline` for the status line alone) |
 | `tandem doctor [--probe MODEL]` | check everything; list models, prices, what each profile resolves to, proposals |
 | `tandem models sync` | refresh the catalog now (it refreshes itself every 24 h) and list proposals |
 | `tandem delegate ...` | run one delegation (used by Claude) |
