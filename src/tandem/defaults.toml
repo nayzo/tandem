@@ -50,6 +50,14 @@ review_allow = []
 review_dirs = []
 work_deny = []
 
+[context]
+always_attach = []
+
+[memory]
+index_lines = 150
+index_kb = 20
+note_kb = 12
+
 [eco]
 five_hour = 75.0
 weekly = 85.0

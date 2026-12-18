@@ -22,6 +22,8 @@ SECTIONS = {
     "runners.codex": {"auth", "binary"},
     "permissions": {"review_allow", "review_dirs", "work_deny"},
     "eco": {"five_hour", "weekly", "min_reset_minutes", "max_age_hours"},
+    "context": {"always_attach"},
+    "memory": {"index_lines", "index_kb", "note_kb"},
 }
 PROFILE_KEYS = ("runner", "model", "family", "effort", "max_tokens", "timeout", "max_price", "fallback", "on_missing",
                 "description")

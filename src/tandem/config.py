@@ -83,6 +83,13 @@ class EcoSettings:
 
 
 @dataclass(frozen=True)
+class MemorySettings:
+    index_lines: int = 150  # Claude Code loads only the start of MEMORY.md: past this, warn
+    index_kb: int = 20
+    note_kb: int = 12
+
+
+@dataclass(frozen=True)
 class Config:
     provider: Provider
     profiles: dict[str, Profile]
@@ -98,6 +105,8 @@ class Config:
     family_pattern: str
     permissions: PermissionSettings
     eco: EcoSettings
+    memory: MemorySettings = field(default_factory=MemorySettings)
+    always_attach: tuple[str, ...] = ()
     codex: CodexSettings = field(default_factory=CodexSettings)
     sources: dict[str, str] = field(default_factory=dict)
     warnings: tuple[str, ...] = ()
@@ -400,6 +409,8 @@ def load_config(project_dir: Path | None) -> Config:
         auth=str(runners.get("auth", "api")),
         binary=str(runners.get("binary", "codex")),
     )
+    mem = data.get("memory", {})
+    context = data.get("context", {})
     if codex.auth not in CODEX_AUTH:
         raise ConfigError(f"runners.codex.auth must be one of {', '.join(CODEX_AUTH)}")
 
@@ -433,6 +444,12 @@ def load_config(project_dir: Path | None) -> Config:
                 min_reset_minutes=int(eco.get("min_reset_minutes", 30)),
                 max_age_hours=int(eco.get("max_age_hours", 6)),
             ),
+            memory=MemorySettings(
+                index_lines=int(mem.get("index_lines", 150)),
+                index_kb=int(mem.get("index_kb", 20)),
+                note_kb=int(mem.get("note_kb", 12)),
+            ),
+            always_attach=tuple(str(p) for p in context.get("always_attach", ())),
             codex=codex,
             sources=sources,
             warnings=tuple(warnings),

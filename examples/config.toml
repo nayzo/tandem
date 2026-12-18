@@ -48,5 +48,9 @@ review_allow = ["make lint*"]
 review_dirs = ["~/code/neighbour-repo"]
 work_deny = ["make deploy*"]
 
+# Files sent with every delegation, e.g. your personal rules for every project.
+[context]
+always_attach = ["~/.claude/CLAUDE.md"]
+
 [projects]
 "~/code/my-service" = "my-service"

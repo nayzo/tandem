@@ -9,8 +9,9 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from tandem import http, probe
+from tandem import http, memory, probe
 from tandem.catalog import Catalog, ProviderAuthError, ProviderUnreachable, load_catalog
+from tandem.context import claude_memory_index
 from tandem.config import Config
 from tandem.detect import detect
 from tandem.opencode_config import AGENTS
@@ -77,8 +78,21 @@ def codex_check(config: Config) -> int:
     return problems
 
 
-def run(config: Config, probe_model: str | None = None) -> int:
+def memory_check(config: Config, project_dir: Path | None) -> None:
+    """Warnings only: a heavy memory costs tokens but never breaks a delegation."""
+    index = claude_memory_index(project_dir) if project_dir else None
+    if index is None:
+        return
+    _section("Memory")
+    report = memory.check(index, config.memory)
+    print(f"  {index}: {report.lines} lines, {(report.size + 1023) // 1024} KB, {report.notes} notes")
+    for warning in memory.warnings(report, config.memory):
+        print(f"  WARNING {warning}")
+
+
+def run(config: Config, probe_model: str | None = None, project_dir: Path | None = None) -> int:
     problems = 0
+    memory_check(config, project_dir)
     if any(p.runner == "codex" for p in config.profiles.values()):
         problems += codex_check(config)
     _section("OpenCode")

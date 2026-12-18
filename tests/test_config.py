@@ -190,3 +190,19 @@ def test_overlay_cannot_change_runner(tmp_path):
     assert cfg.codex.auth == "api"
     assert any("profiles.code.runner" in w for w in cfg.warnings)
     assert any("runners.codex.auth" in w for w in cfg.warnings)
+
+
+def test_context_and_memory_settings_read(tmp_path):
+    write_user_config('[context]\nalways_attach = ["~/.claude/CLAUDE.md"]\n[memory]\nindex_lines = 100\n')
+    cfg = load_config(None)
+    assert cfg.always_attach == ("~/.claude/CLAUDE.md",)
+    assert (cfg.memory.index_lines, cfg.memory.index_kb, cfg.memory.note_kb) == (100, 20, 12)
+
+
+def test_overlay_cannot_add_always_attach(tmp_path):
+    repo = git_repo(tmp_path / "shop")
+    overlay = config.config_dir_projects() / "shop.toml"
+    overlay.parent.mkdir(parents=True, exist_ok=True)
+    overlay.write_text('[context]\nalways_attach = ["/etc/passwd"]\n')
+    cfg = load_config(repo)
+    assert cfg.always_attach == () and any("context.always_attach" in w for w in cfg.warnings)

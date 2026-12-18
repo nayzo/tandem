@@ -109,6 +109,31 @@ flowchart LR
 OpenCode limits what the delegate reads; Codex's sandbox is stronger on writes and network but lets it read any file
 your user can. See [docs/security.md](docs/security.md).
 
+## Shared memory
+
+Claude Code keeps a memory per project: an index, `MEMORY.md`, loaded in every session, and one note per fact.
+tandem shares it one way. The delegate reads it; only Claude writes it.
+
+```mermaid
+flowchart LR
+    M[(Claude's memory<br/>MEMORY.md + notes)] -->|index attached to every delegation| D[delegate]
+    M -.->|notes: read on demand in review,<br/>--attach in work| D
+    A[always_attach<br/>e.g. your global CLAUDE.md] --> D
+    D -->|report section<br/>To remember| C[Claude]
+    C -->|checks, keeps what is new and true| M
+```
+
+- Every delegation gets the project's `AGENTS.md`, its `CLAUDE.md` when it is a separate file, and the memory index,
+  found from a linked worktree too. Add files you always want sent, such as your personal rules, with
+  `[context] always_attach`.
+- In review mode the delegate may open the notes the index names. In work mode it stays in its worktree: Claude
+  attaches the notes it needs with `--attach`.
+- Every report ends with "To remember": durable facts the delegate learned. Claude verifies them and writes only those
+  worth keeping. A delegate never edits the memory.
+- `tandem doctor`, run in a project, checks its memory: an index too long or too heavy (Claude Code loads only its
+  start, and it travels with every delegation), notes it names that are gone, notes it no longer names, and very
+  long notes. Limits are in `[memory]`.
+
 ## Configuration
 
 Your settings live in `~/.config/tandem/config.toml`: provider, allowed models and efforts, profiles, daily budget,

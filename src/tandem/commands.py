@@ -64,7 +64,7 @@ def _doctor_configure(parser: argparse.ArgumentParser) -> None:
 def _doctor(args: argparse.Namespace) -> int:
     from tandem import doctor
     from tandem.config import load_config
-    return doctor.run(load_config(Path.cwd()), args.probe)
+    return doctor.run(load_config(Path.cwd()), args.probe, Path.cwd())
 
 
 def _models_configure(parser: argparse.ArgumentParser) -> None:

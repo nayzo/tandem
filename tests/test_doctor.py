@@ -119,3 +119,18 @@ def test_doctor_chatgpt_only_skips_provider(capsys, monkeypatch):
     assert doctor.run(cfg(text)) == 0
     out = capsys.readouterr().out
     assert "no API provider" in out and "gpt-x" in out
+
+
+def test_doctor_reports_memory(offline, capsys, tmp_path, isolated_home):
+    import re, subprocess
+    from pathlib import Path
+    project = tmp_path / "proj"
+    project.mkdir()
+    subprocess.run(["git", "init", "-q", str(project)], check=True)
+    slug = re.sub(r"[^A-Za-z0-9]", "-", str(project))
+    folder = Path(isolated_home) / ".claude/projects" / slug / "memory"
+    folder.mkdir(parents=True)
+    (folder / "MEMORY.md").write_text("- [Gone](gone.md) : hook\n")
+    doctor.run(cfg(), None, project)
+    out = capsys.readouterr().out
+    assert "== Memory" in out and "1 lines" in out and "gone.md" in out

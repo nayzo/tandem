@@ -166,6 +166,22 @@ max_tokens = 400000
 | `review_dirs` | extra directories review mode may read, e.g. a neighbouring repository |
 | `work_deny` | extra shell commands denied in work mode |
 
+### `[context]`
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `always_attach` | `[]` | files attached to every delegation, e.g. `["~/.claude/CLAUDE.md"]`; a missing file is a warning. User config only: a project overlay cannot add files |
+
+### `[memory]`
+
+Limits of the memory check in `tandem doctor`. Warnings only: they never block a delegation.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `index_lines` | `150` | lines of `MEMORY.md` before a warning (Claude Code loads only its start) |
+| `index_kb` | `20` | size of `MEMORY.md` before a warning (it is loaded every session and sent with every delegation) |
+| `note_kb` | `12` | size of one note before a warning |
+
 ### `[eco]`
 
 Economy mode turns on when Claude's own quota is high, so Claude delegates more. It never changes budgets.

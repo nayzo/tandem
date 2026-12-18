@@ -113,7 +113,7 @@ def handle(args: argparse.Namespace) -> int:
         if subscription and not chatgpt_login(get_adapter("codex").binary(config)):
             raise UsageError("this profile uses your ChatGPT subscription but Codex is not logged in with ChatGPT: "
                              "run `codex login`")
-        files, file_warnings = attachments(project_dir, list(args.attach))
+        files, file_warnings = attachments(project_dir, list(args.attach), config.always_attach)
         profile = config.profiles[profile_name]
         catalog = None
         if is_subscription(config, profile):

@@ -63,3 +63,17 @@ def test_context_link_outside_never_read(tmp_path):
     (path / ".tandem/context.md").symlink_to(secret)
     text, warnings = project_context(path)
     assert "sk-outside" not in text and warnings
+
+
+def test_always_attach_added_after_memory(tmp_path, isolated_home):
+    path = repo(tmp_path)
+    rules = Path(isolated_home) / ".claude/CLAUDE.md"
+    rules.parent.mkdir(parents=True)
+    rules.write_text("personal rules")
+    files, warnings = attachments(path, [], always=("~/.claude/CLAUDE.md",))
+    assert files[-1] == rules.resolve() and warnings == []
+
+
+def test_always_attach_missing_file_is_a_warning(tmp_path):
+    files, warnings = attachments(repo(tmp_path), [], always=("~/nowhere.md",))
+    assert files == [] and any("always_attach" in w and "nowhere.md" in w for w in warnings)

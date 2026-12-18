@@ -229,3 +229,14 @@ def test_work_deny_noted_for_codex_work_only(setup):
     assert any("work_deny" in n for n in delegate.runner_notes(cfg, "codex", "work"))
     assert delegate.runner_notes(cfg, "codex", "review") == []
     assert delegate.runner_notes(cfg, "opencode", "work") == []
+
+
+def test_always_attach_reaches_the_run(setup, capsys, tmp_path):
+    repo, brief = setup
+    rules = tmp_path / "rules.md"
+    rules.write_text("personal rules")
+    cfg = paths.config_dir() / "config.toml"
+    cfg.write_text(f'[context]\nalways_attach = ["{rules}"]\n' + cfg.read_text())
+    cli.main(["delegate", "--mode", "review", "--dir", str(repo), "--brief-file", str(brief)])
+    meta = json.loads((run_dir_of(capsys.readouterr().out) / "meta.json").read_text())
+    assert str(rules.resolve()) in meta["attachments"]
