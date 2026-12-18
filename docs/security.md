@@ -62,6 +62,26 @@ flowchart LR
   provider's invoice is the truth.
 - **What a delegate reads goes to your provider.** Do not delegate on code or data your provider must not see.
 
+## Codex sandbox on Linux
+
+Codex isolates commands with bubblewrap and Linux namespaces. Ubuntu 23.10 and later restrict unprivileged user
+namespaces through AppArmor (`/proc/sys/kernel/apparmor_restrict_unprivileged_userns` is `1`): the sandbox then cannot
+start, and every command of a Codex delegate is "denied by sandbox". `tandem doctor` runs `codex sandbox -- true` and
+reports it. tandem never changes system settings; the usual fix, with administrator rights, is an AppArmor profile that
+lets bubblewrap create namespaces:
+
+```text
+# /etc/apparmor.d/bwrap
+abi <abi/4.0>,
+include <tunables/global>
+profile bwrap /usr/bin/bwrap flags=(unconfined) {
+  userns,
+  include if exists <local/bwrap>
+}
+```
+
+then `sudo apparmor_parser -r /etc/apparmor.d/bwrap`. Until then, keep those profiles on OpenCode.
+
 ## Reporting
 
 Open a private security advisory on the GitHub repository.

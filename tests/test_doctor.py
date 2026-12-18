@@ -96,3 +96,12 @@ def test_doctor_opencode_optional_when_unused(offline, capsys, monkeypatch):
                           for n in ("explore", "code", "critical", "review"))
     assert doctor.run(cfg(text)) == 0
     assert "no profile uses it" in capsys.readouterr().out
+
+
+def test_doctor_reports_broken_codex_sandbox(offline, capsys, monkeypatch):
+    monkeypatch.setenv("PATH", f"{FAKES}:{__import__('os').environ['PATH']}")
+    monkeypatch.setenv("FAKE_CODEX_SANDBOX", "0")
+    text = BASE + ALL_PINNED + '[profiles.review]\nmodel = "vendor-6.2-pro"\nrunner = "codex"\n'
+    assert doctor.run(cfg(text)) == 1
+    out = capsys.readouterr().out
+    assert "sandbox" in out and "RTM_NEWADDR" in out and "docs/security.md" in out

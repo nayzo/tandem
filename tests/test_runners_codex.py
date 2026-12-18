@@ -78,7 +78,9 @@ def test_chatgpt_auth_has_no_provider_overrides(tmp_path):
 
 def test_resume_inserts_session(tmp_path):
     cmd = CX.command(request(tmp_path, session="th_1"), tmp_path)
-    assert cmd[1:4] == ["exec", "resume", "th_1"]
+    # exec options go before the subcommand: `codex exec resume` refuses --cd and --sandbox after it
+    assert cmd[1] == "exec" and cmd[-3:] == ["resume", "th_1", "-"]
+    assert cmd.index("--sandbox") < cmd.index("resume")
 
 
 def test_stdin_has_brief_and_lists_attachments(tmp_path):
@@ -115,3 +117,18 @@ def test_parse_unknown_is_none_and_reasoning_is_empty():
 def test_responses_error_suggests_wire_api():
     [failure] = CX.parse({"type": "turn.failed", "error": {"message": "unexpected status 404: /v1/responses"}})
     assert isinstance(failure, Failure) and 'wire_api = "chat"' in failure.message
+
+
+def test_subagents_disabled(tmp_path):
+    assert "--no-subagents" in CX.command(request(tmp_path), tmp_path)
+
+
+def test_resume_keeps_the_thread_subagent_choice(tmp_path):
+    # Codex refuses --no-subagents on resume: the thread keeps the choice made at its start
+    assert "--no-subagents" not in CX.command(request(tmp_path, session="th_1"), tmp_path)
+
+
+def test_command_denied_by_sandbox_is_visible():
+    item = {"type": "command_execution", "command": "git status", "exit_code": 1,
+            "aggregated_output": "Command denied by sandbox"}
+    assert CX.parse({"type": "item.completed", "item": item}) == [Action("shell: git status [denied by the sandbox]")]

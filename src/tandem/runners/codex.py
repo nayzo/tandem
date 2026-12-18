@@ -30,13 +30,12 @@ class Codex:
 
     def command(self, req, run_dir: Path) -> list[str]:
         config = req.config
-        cmd = [self.binary(config) or config.codex.binary, "exec"]
-        if req.session:
-            cmd += ["resume", req.session]
-        cmd += ["--json", "--ignore-user-config", "--ignore-rules", "--skip-git-repo-check",
-                "--cd", str(req.project_dir), "--model", req.choice.model, "--sandbox", SANDBOX[req.mode],
+        cmd = [self.binary(config) or config.codex.binary, "exec", "--json", "--ignore-user-config",
+               "--ignore-rules", "--skip-git-repo-check", "--cd", str(req.project_dir), "--model", req.choice.model, "--sandbox", SANDBOX[req.mode],
                 "-c", 'approval_policy="never"', "-c", 'web_search="disabled"',
                 "-c", "sandbox_workspace_write.network_access=false"]
+        if not req.session:
+            cmd.append("--no-subagents")  # on resume, the thread keeps the choice made at its start
         if req.choice.effort != "none":
             cmd += ["-c", f"model_reasoning_effort={_toml(req.choice.effort)}"]
         if config.codex.auth == "api":
@@ -47,6 +46,9 @@ class Codex:
                     "-c", f"{prefix}.wire_api={_toml(config.codex.wire_api)}"]
             if config.provider.key_env:
                 cmd += ["-c", f"{prefix}.env_key={_toml(config.provider.key_env)}"]
+        # exec options go before `resume`: the subcommand refuses --cd and --sandbox after it
+        if req.session:
+            cmd += ["resume", req.session]
         return cmd + ["-"]  # the prompt comes on stdin: no per-argument size limit
 
     def env(self, req) -> dict[str, str]:
@@ -87,7 +89,11 @@ class Codex:
             return [Text(item["text"])]
         if kind == "command_execution":
             code = item.get("exit_code")
-            return [Action(f"shell: {short(item.get('command', ''))}" + ("" if code is None else f" [exit {code}]"))]
+            if "denied by sandbox" in str(item.get("aggregated_output", "")):
+                suffix = " [denied by the sandbox]"
+            else:
+                suffix = "" if code is None else f" [exit {code}]"
+            return [Action(f"shell: {short(item.get('command', ''))}{suffix}")]
         if kind == "file_change":
             changed = ", ".join(str(c.get("path", "?")) for c in item.get("changes", []) or [])
             return [Action(f"edit: {short(changed)}")]
