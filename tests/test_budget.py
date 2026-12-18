@@ -95,3 +95,17 @@ def test_token_budget_used_when_prices_unknown():
     past_run({"input": 60000, "output": 0, "reasoning": 0}, None)
     with pytest.raises(BudgetExceeded, match="tokens"):
         check(cfg, cfg.profiles["review"], choice, over_budget=False)
+
+
+def test_spent_today_ignores_subscription_for_unknown_flag():
+    past_run({"input": 500}, None)
+    run = next(paths.runs_dir().glob("*"))
+    (run / "meta.json").write_text(json.dumps({"tokens": {"input": 500}, "cost": None, "billing": "subscription"}))
+    assert spent_today() == (500, 0.0, False)
+
+
+def test_check_no_price_warning_for_subscription():
+    cfg = config('[budget]\ndaily = 5.0\n[profiles.code]\nmax_tokens = 1000\n')
+    choice = Choice(UNPRICED.id, "high", "subscription", UNPRICED)
+    warnings = check(cfg, cfg.profiles["code"], choice, over_budget=False)
+    assert not any("price" in w for w in warnings)

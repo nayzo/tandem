@@ -162,3 +162,18 @@ def test_codex_over_cap_reported_after_run(setup, monkeypatch, capsys):
     run_dir = run_dir_of(capsys.readouterr().out)
     assert json.loads((run_dir / "meta.json").read_text())["status"] == "budget"
     assert "All good." in (run_dir / "result.md").read_text()
+
+
+def test_subscription_delegate_needs_no_provider(setup, monkeypatch, capsys):
+    repo, brief = setup
+    use_codex(monkeypatch, '[runners.codex]\nauth = "chatgpt"\n')
+    cfg = paths.config_dir() / "config.toml"
+    cfg.write_text(cfg.read_text().replace('runner = "codex"\nfamily = "pro"\n', 'runner = "codex"\nmodel = "gpt-x"\n'))
+    from tandem import delegate
+
+    def unreachable(config, refresh=False):
+        raise AssertionError("no catalog for a subscription")
+    monkeypatch.setattr(delegate, "load_catalog", unreachable)
+    assert cli.main(["delegate", "--mode", "review", "--dir", str(repo), "--brief-file", str(brief)]) == 0
+    meta = json.loads((run_dir_of(capsys.readouterr().out) / "meta.json").read_text())
+    assert meta["billing"] == "subscription" and meta["cost"] is None and meta["model"] == "gpt-x"

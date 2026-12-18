@@ -17,7 +17,7 @@ from tandem.catalog import ProviderAuthError, ProviderUnreachable, load_catalog
 from tandem.config import ConfigError, load_config, project_context
 from tandem.context import attachments, is_linked_worktree
 from tandem.runners import get as get_adapter
-from tandem.selection import SelectionError, choose
+from tandem.selection import SelectionError, choose, is_subscription, subscription_choice
 
 OK, FAILED, USAGE, UNREACHABLE = 0, 1, 2, 3
 DEFAULT_PROFILE = {"review": "review", "work": "code"}
@@ -99,12 +99,16 @@ def handle(args: argparse.Namespace) -> int:
         _check_usage(args, project_dir, runner_name)
         _check_runner(config, runner_name)
         files, file_warnings = attachments(project_dir, list(args.attach))
-        catalog = load_catalog(config)
-        choice = choose(config, profile_name, catalog, flag_model=args.model, flag_effort=args.effort)
         profile = config.profiles[profile_name]
+        catalog = None
+        if is_subscription(config, profile):
+            choice = subscription_choice(config, profile_name, flag_model=args.model, flag_effort=args.effort)
+        else:
+            catalog = load_catalog(config)
+            choice = choose(config, profile_name, catalog, flag_model=args.model, flag_effort=args.effort)
         context, context_warnings = project_context(project_dir)
         warnings = [*config.warnings, *file_warnings, *context_warnings]
-        if catalog.stale:
+        if catalog is not None and catalog.stale:
             warnings.append("the model catalog could not be refreshed: using the cached one")
         # Admission is atomic: two delegations started together cannot both pass max_parallel or the budget.
         with budget.admission_lock():

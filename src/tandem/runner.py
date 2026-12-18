@@ -161,6 +161,7 @@ def run(req: RunRequest, run_dir: Path) -> RunResult:
         "attachments": [str(p) for p in req.attachments], "started_at": run_dir.name[:15],
         "price_input": req.choice.info.input_price, "price_output": req.choice.info.output_price,
         "max_tokens": req.max_tokens,
+        "billing": "subscription" if req.choice.rule == "subscription" else "api",
     }
     tokens = {"input": 0, "output": 0, "reasoning": 0, "cache_read": 0}
     texts: list[str] = []

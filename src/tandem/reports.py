@@ -29,7 +29,9 @@ def load_runs(prefix: str = "") -> list[dict]:
     return found
 
 
-def _cost(value: float | None) -> str:
+def _cost(value: float | None, billing: str | None = None) -> str:
+    if billing == "subscription":
+        return "subscription"
     return "unknown" if value is None else f"{value:.4f}"
 
 
@@ -39,7 +41,7 @@ def runs(today: bool, last: int) -> int:
         when = datetime.strptime(meta["stamp"], "%Y%m%d-%H%M%S").strftime("%m-%d %H:%M")
         print(f"{when}  {meta.get('status', '?'):<11} {meta.get('profile', '?'):<9} {meta.get('model', '?'):<24} "
               f"{meta.get('effort', '?'):<7} {meta.get('duration_s', 0):>5}s {total_tokens(meta.get('tokens') or {}):>9} tok "
-              f"{_cost(meta.get('cost')):>9}  {meta.get('title', '')}")
+              f"{_cost(meta.get('cost'), meta.get('billing')):>12}  {meta.get('title', '')}")
     if not selected:
         print("no delegation yet")
     return 0
@@ -49,7 +51,7 @@ def cost(month: bool) -> int:
     prefix = datetime.now().strftime("%Y%m" if month else "%Y%m%d-")
     by_model: dict[str, list[float]] = defaultdict(lambda: [0, 0.0, 0])
     by_profile: dict[str, list[float]] = defaultdict(lambda: [0, 0.0, 0])
-    unknown = 0
+    unknown = subscription = 0
     for meta in load_runs(prefix):
         tokens = total_tokens(meta.get("tokens") or {})
         for table, key in ((by_model, meta.get("model", "?")), (by_profile, meta.get("profile", "?"))):
@@ -57,7 +59,9 @@ def cost(month: bool) -> int:
             table[key][2] += tokens
             if meta.get("cost") is not None:
                 table[key][1] += float(meta["cost"])
-        if meta.get("cost") is None and tokens:
+        if meta.get("billing") == "subscription":
+            subscription += 1
+        elif meta.get("cost") is None and tokens:
             unknown += 1
     period = "this month" if month else "today"
     total = sum(row[1] for row in by_model.values())
@@ -66,6 +70,8 @@ def cost(month: bool) -> int:
         print(f"{title}:")
         for key, (count, value, tokens) in sorted(table.items(), key=lambda item: -item[1][1]):
             print(f"  {key:<26} {int(count):>4} runs {int(tokens):>11} tok {value:>10.4f}")
+    if subscription:
+        print(f"{subscription} run(s) on a subscription: tokens counted, no cost")
     if unknown:
         print(f"{unknown} run(s) with unknown price, not counted in the cost")
     return 0

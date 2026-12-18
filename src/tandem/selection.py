@@ -125,6 +125,28 @@ def _effort(config: Config, wanted: str, info: ModelInfo, notes: list[str]) -> s
     return lower[-1]
 
 
+def is_subscription(config: Config, profile) -> bool:
+    """A Codex profile on a ChatGPT subscription: no catalog, no price, tokens only."""
+    return profile.runner == "codex" and config.codex.auth == "chatgpt"
+
+
+def subscription_choice(config: Config, profile_name: str, flag_model: str | None = None,
+                        flag_effort: str | None = None) -> Choice:
+    profile = config.profiles[profile_name]
+    try:
+        if flag_effort:
+            config.check_flag_effort(flag_effort)
+        if flag_model:
+            config.check_flag_model(flag_model)
+        elif profile.model:
+            config.check_flag_model(profile.model)
+    except ConfigError as exc:
+        raise SelectionError(str(exc)) from None
+    model = flag_model or profile.model
+    info = ModelInfo(model, None, None, None, None, None, None)
+    return Choice(model, flag_effort or profile.effort, "subscription", info)
+
+
 def choose(config: Config, profile_name: str, catalog: Catalog, flag_model: str | None = None,
            flag_effort: str | None = None, remember: bool = True) -> Choice:
     profile = config.profiles.get(profile_name)

@@ -57,7 +57,8 @@ def spent_today() -> tuple[int, float, bool]:
             continue
         tokens += total_tokens(meta.get("tokens") or {})
         if meta.get("cost") is None:
-            unknown = unknown or bool(meta.get("tokens"))
+            # A subscription run has no price by nature: not a gap in the estimate.
+            unknown = unknown or (bool(meta.get("tokens")) and meta.get("billing") != "subscription")
         else:
             cost += float(meta["cost"])
     return tokens, round(cost, 6), unknown
@@ -146,7 +147,7 @@ def check(config: Config, profile: Profile, choice: Choice, over_budget: bool) -
         planned = spent_tokens + held_tokens + (worst_tokens or 0)
         if planned > config.daily_token_budget:
             problems.append(f"tokens: {spent_tokens} spent + {held_tokens} reserved + {worst_tokens or 0} worst case > {config.daily_token_budget}")
-    if config.daily_budget is not None:
+    if config.daily_budget is not None and choice.rule != "subscription":
         if choice.info.output_price is None:
             warnings.append(f"price of {choice.model} unknown: only the token budget applies to it")
         else:

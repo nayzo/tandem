@@ -53,3 +53,17 @@ def test_runs_lists_today(capsys):
     run("vendor-6.2-pro", "review", 0.5)
     assert cli.main(["runs", "--today"]) == 0
     assert "vendor-6.2-pro" in capsys.readouterr().out
+
+
+def test_cost_report_shows_subscription(capsys):
+    run("vendor-6.2-pro", "review", 1.0)
+    run("gpt-x", "code", None, tokens=4000)
+    last = sorted(paths.runs_dir().glob("*"))[-1] / "meta.json"
+    meta = json.loads(last.read_text())
+    meta["billing"] = "subscription"
+    last.write_text(json.dumps(meta))
+    assert cli.main(["cost"]) == 0
+    out = capsys.readouterr().out
+    assert "subscription" in out and "unknown price" not in out
+    assert cli.main(["runs"]) == 0
+    assert "subscription" in capsys.readouterr().out

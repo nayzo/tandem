@@ -143,3 +143,31 @@ def test_reference_from_another_provider_ignored():
     choose(cfg, "review", catalog(PRO_62))
     cfg = config('[provider]\nbase_url = "https://b.example.test"\n[profiles.review]\nfamily = "pro"\n')
     assert choose(cfg, "review", catalog(PRO_62, PRO_63_PRICIER)).model == "vendor-6.3-pro"
+
+
+SUBSCRIPTION = '[runners.codex]\nauth = "chatgpt"\n[profiles.code]\nrunner = "codex"\nmodel = "gpt-x"\neffort = "high"\n'
+
+
+def test_subscription_choice_has_no_price():
+    path = paths.config_dir() / "config.toml"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(SUBSCRIPTION)
+    from tandem.selection import is_subscription, subscription_choice
+    cfg = load_config(None)
+    assert is_subscription(cfg, cfg.profiles["code"]) and not is_subscription(cfg, cfg.profiles["review"])
+    choice = subscription_choice(cfg, "code")
+    assert (choice.model, choice.effort, choice.rule) == ("gpt-x", "high", "subscription")
+    assert choice.info.input_price is None and choice.info.output_price is None
+
+
+def test_subscription_choice_checks_flags():
+    path = paths.config_dir() / "config.toml"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(SUBSCRIPTION + '[models]\nallow = ["gpt-x"]\nefforts = ["low", "medium", "high"]\n[profiles.critical]\neffort = "high"\n')
+    from tandem.selection import subscription_choice
+    cfg = load_config(None)
+    assert subscription_choice(cfg, "code", flag_effort="low").effort == "low"
+    with pytest.raises(SelectionError):
+        subscription_choice(cfg, "code", flag_model="gpt-y")
+    with pytest.raises(SelectionError):
+        subscription_choice(cfg, "code", flag_effort="max")
