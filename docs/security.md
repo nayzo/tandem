@@ -2,6 +2,20 @@
 
 tandem lowers risk; it does not remove it. Read this before relying on it.
 
+```mermaid
+flowchart LR
+    subgraph review[review mode]
+        R1[any checkout] --> R2[read files, grep,<br/>read-only git and gh pr]
+        R2 -. denied .-> R3[edits, web, sub-agents,<br/>secrets, other tools]
+    end
+    subgraph work[work mode]
+        W1[linked git worktree only] --> W2[edit, run tests,<br/>git add]
+        W2 -. denied .-> W3[commit, push, reset, network,<br/>secrets, nested delegation]
+    end
+    review --> REP[report to Claude]
+    work --> DIFF[Claude reviews the whole diff<br/>and commits]
+```
+
 ## What is enforced
 
 - **Per-run OpenCode config.** Every delegation gets `OPENCODE_CONFIG_CONTENT` with tandem's agents and

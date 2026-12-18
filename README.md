@@ -8,6 +8,45 @@ short report and decide. Claude keeps the last word; the delegate never commits.
 
 ## How it works
 
+```mermaid
+sequenceDiagram
+    autonumber
+    actor You
+    participant C as Claude Code
+    participant T as tandem
+    participant O as OpenCode
+    participant M as Model of your provider
+    You->>C: "review this branch"
+    C->>C: decides it is worth delegating, writes a brief
+    C->>T: tandem delegate --mode review --profile review
+    T->>T: checks, picks model and effort, reserves budget
+    T->>O: opencode run with a per-run config
+    loop until done, timeout or token cap
+        O->>M: prompt and tool results
+        M-->>O: reads, greps, git diff...
+    end
+    O-->>T: events
+    T-->>You: live.log, follow it with tail -f
+    T-->>C: result.md, short report
+    C->>C: verifies what matters
+    C-->>You: verdict, Claude keeps the last word
+```
+
+What a single delegation goes through before the model sees anything:
+
+```mermaid
+flowchart LR
+    A[brief] --> B{guards}
+    B -->|"work mode outside a linked worktree,<br/>missing attachment, foreign session"| X[refused, exit 2]
+    B --> C[pick model and effort<br/>from the profile]
+    C -->|"not allowed, too expensive"| X
+    C --> D{budget and<br/>max_parallel}
+    D -->|over the hard limit| Y[refused, exit 1]
+    D --> E[reserve the worst case]
+    E --> F[run OpenCode<br/>review: read-only<br/>work: worktree only]
+    F --> G[report, real cost,<br/>reservation released]
+```
+
 1. Claude writes a brief and runs `tandem delegate --mode review|work --profile <p> ...` in the background.
 2. tandem picks the model and reasoning effort from the profile, checks your allowlists and daily budget, and starts
    `opencode run` with a per-run config: tandem's agents, their permissions, the model, and the project's config off.

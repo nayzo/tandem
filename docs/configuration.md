@@ -4,6 +4,15 @@
 
 From lowest to highest priority:
 
+```mermaid
+flowchart BT
+    D[1. built-in defaults] --> R[2. repository<br/>.tandem/context.md<br/>context only]
+    R --> U[3. your config<br/>~/.config/tandem/config.toml + .env]
+    U --> P[4. your project overlay<br/>may only narrow]
+    P --> F[5. flags of one delegation<br/>checked against your allowlists]
+```
+
+
 1. **Built-in defaults** (`src/tandem/defaults.toml`).
 2. **The repository** (optional): `.tandem/context.md`, text shared with every delegate working in that repository,
    such as where the guides are or which checks to run. Nobody on the team has to use tandem for it to exist. A
@@ -66,6 +75,24 @@ worst case (`max_tokens` at the output price). Above a budget it refuses, unless
 budget is not hard. A profile without `max_tokens` is not bounded: tandem warns.
 
 ### `[profiles.<name>]`
+
+How a profile becomes a model:
+
+```mermaid
+flowchart TD
+    S[delegation with a profile] --> A{"--model given?"}
+    A -->|yes| AL[must be in the catalog,<br/>allowed and under max_price]
+    A -->|no| B{model pinned<br/>in the profile?}
+    B -->|yes, still offered| PIN[use it]
+    B -->|no| C{family selector}
+    C --> V[latest version of the family]
+    V --> P{more expensive than<br/>the one in use?}
+    P -->|no| ADOPT[adopt it]
+    P -->|yes| PROP[keep the current one,<br/>propose the new one]
+    C -->|family gone| FB[fallback profile or model]
+    B -->|yes, removed| C
+```
+
 
 The four default profiles are `explore`, `code`, `review` and `critical`; you can add your own.
 
