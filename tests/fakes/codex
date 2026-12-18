@@ -11,8 +11,10 @@ if args[:2] == ["login", "status"]:
     print("Logged in using ChatGPT" if ok else "Not logged in"); sys.exit(0 if ok else 1)
 if args[:1] == ["sandbox"]:
     if os.environ.get("FAKE_CODEX_SANDBOX", "1") != "1":
-        print("bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted", file=sys.stderr); sys.exit(1)
-    sys.exit(0)
+        # like the real one with `true`: the sandbox fails, yet the exit code can be 0
+        print("bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted", file=sys.stderr); sys.exit(0)
+    import subprocess
+    sys.exit(subprocess.call(args[args.index("--") + 1:]))
 prompt = sys.stdin.read() if "-" in args else ""
 if os.environ.get("FAKE_CODEX_TRACE"):
     open(os.environ["FAKE_CODEX_TRACE"], "w").write(json.dumps({"argv": args, "stdin": prompt}))

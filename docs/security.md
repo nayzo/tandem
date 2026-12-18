@@ -72,7 +72,7 @@ flowchart LR
 
 Codex isolates commands with bubblewrap and Linux namespaces. Ubuntu 23.10 and later restrict unprivileged user
 namespaces through AppArmor (`/proc/sys/kernel/apparmor_restrict_unprivileged_userns` is `1`): the sandbox then cannot
-start, and every command of a Codex delegate is "denied by sandbox". `tandem doctor` runs `codex sandbox -- true` and
+start, and every command of a Codex delegate is "denied by sandbox". `tandem doctor` runs `codex sandbox -- echo` and
 reports it. tandem never changes system settings; the usual fix, with administrator rights, is an AppArmor profile that
 lets bubblewrap create namespaces:
 

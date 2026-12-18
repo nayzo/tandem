@@ -8,6 +8,9 @@ import subprocess
 from dataclasses import dataclass
 
 
+SANDBOX_MARKER = "tandem-sandbox-ok"
+
+
 @dataclass(frozen=True)
 class Environment:
     opencode: str | None          # version, None when not installed
@@ -46,8 +49,11 @@ def detect(config) -> Environment:
         return Environment(opencode_version(), None, None, None)
     _, version = _run([binary, "--version"])
     logged = chatgpt_login(binary)
-    code, detail = _run([binary, "sandbox", "--", "true"])
-    return Environment(opencode_version(), version or "?", logged, code == 0, "" if code == 0 else detail[:160])
+    # The exit code alone is not trusted: a sandbox that fails to start can still return 0. A command must really run.
+    code, out = _run([binary, "sandbox", "--", "echo", SANDBOX_MARKER])
+    works = code == 0 and SANDBOX_MARKER in out
+    detail = "" if works else out.replace(SANDBOX_MARKER, "").strip()[:160]
+    return Environment(opencode_version(), version or "?", logged, works, detail)
 
 
 def describe_lines(env: Environment) -> list[str]:
