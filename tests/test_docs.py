@@ -1,6 +1,7 @@
 import os
 import re
 import shutil
+import subprocess
 from pathlib import Path
 
 from tandem import paths
@@ -12,7 +13,14 @@ SKIP = {".git", ".venv", "__pycache__", ".pytest_cache", "dist", "build"}
 
 
 def files():
-    for path in ROOT.rglob("*"):
+    """Files that would be published: tracked or not ignored by git (local scratch and excludes left out)."""
+    try:
+        listed = subprocess.run(["git", "ls-files", "-co", "--exclude-standard"], cwd=ROOT, capture_output=True,
+                                text=True, check=True).stdout.splitlines()
+        candidates = [ROOT / name for name in listed]
+    except (OSError, subprocess.CalledProcessError):
+        candidates = list(ROOT.rglob("*"))
+    for path in candidates:
         if path.is_file() and not SKIP & set(path.relative_to(ROOT).parts) and path.suffix in TEXT:
             yield path
 
