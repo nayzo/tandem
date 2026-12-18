@@ -1,0 +1,142 @@
+import os
+import subprocess
+
+import pytest
+
+from tandem import config
+from tandem.config import ConfigError, load_config, project_context
+
+
+def write_user_config(text: str) -> None:
+    path = config.user_config_file()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+
+
+def git_repo(path):
+    path.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["git", "init", "-q", str(path)], check=True)
+    return path
+
+
+def test_defaults_define_four_profiles():
+    cfg = load_config(None)
+    assert list(cfg.profiles) == ["explore", "code", "review", "critical"]
+    assert [p.effort for p in cfg.profiles.values()] == ["medium", "high", "high", "xhigh"]
+    assert all(p.description for p in cfg.profiles.values())
+
+
+def test_user_config_overrides_defaults_and_records_source():
+    write_user_config('[profiles.review]\nfamily = "pro"\neffort = "xhigh"\n')
+    cfg = load_config(None)
+    assert cfg.profiles["review"].family == "pro"
+    assert cfg.profiles["review"].effort == "xhigh"
+    assert cfg.sources["profiles.review.effort"] == "user"
+    assert cfg.sources["profiles.explore.effort"] == "default"
+
+
+def test_project_overlay_cannot_raise_limits(tmp_path):
+    repo = git_repo(tmp_path / "shop")
+    write_user_config('[budget]\ndaily = 5.0\n[profiles.code]\nmax_tokens = 100000\n')
+    overlay = config.config_dir_projects() / "shop.toml"
+    overlay.parent.mkdir(parents=True, exist_ok=True)
+    overlay.write_text('[budget]\ndaily = 50.0\n[profiles.code]\nmax_tokens = 50000\n')
+    cfg = load_config(repo)
+    assert cfg.daily_budget == 5.0
+    assert cfg.profiles["code"].max_tokens == 50000
+    assert any("budget.daily" in w for w in cfg.warnings)
+
+
+def test_project_overlay_cannot_add_review_permissions(tmp_path):
+    repo = git_repo(tmp_path / "shop")
+    overlay = config.config_dir_projects() / "shop.toml"
+    overlay.parent.mkdir(parents=True, exist_ok=True)
+    overlay.write_text('[permissions]\nreview_allow = ["cat *"]\nwork_deny = ["make release*"]\n')
+    cfg = load_config(repo)
+    assert cfg.permissions.review_allow == ()
+    assert cfg.permissions.work_deny == ("make release*",)
+    assert any("permissions.review_allow" in w for w in cfg.warnings)
+
+
+def test_repo_tandem_dir_limits_ignored_and_reported(tmp_path):
+    repo = git_repo(tmp_path / "shop")
+    (repo / ".tandem").mkdir()
+    (repo / ".tandem/config.toml").write_text('[budget]\ndaily = 999.0\n[profiles.review]\nmodel = "vendor-9-max"\n')
+    cfg = load_config(repo)
+    assert cfg.daily_budget is None
+    assert cfg.profiles["review"].model is None
+    ignored = [w for w in cfg.warnings if ".tandem/config.toml" in w]
+    assert len(ignored) == 2
+
+
+def test_flag_model_outside_allowlist_rejected():
+    write_user_config('[models]\nallow = ["vendor-6.2-pro"]\n')
+    cfg = load_config(None)
+    with pytest.raises(ConfigError):
+        cfg.check_flag_model("vendor-6.3-ultra")
+    cfg.check_flag_model("vendor-6.2-pro")
+
+
+def test_effort_outside_allowed_efforts_rejected():
+    write_user_config('[models]\nefforts = ["low", "medium", "high"]\n')
+    with pytest.raises(ConfigError, match="critical"):
+        load_config(None)  # the default critical profile asks for xhigh
+
+
+def test_invalid_values_rejected():
+    write_user_config('[profiles.code]\non_missing = "maybe"\n')
+    with pytest.raises(ConfigError):
+        load_config(None)
+
+
+def test_env_file_does_not_override_existing_env(monkeypatch):
+    env_file = config.user_config_file().parent / ".env"
+    env_file.parent.mkdir(parents=True, exist_ok=True)
+    env_file.write_text('# comment\nTANDEM_TEST_A="from-file"\nTANDEM_TEST_B=from-file\n')
+    monkeypatch.setenv("TANDEM_TEST_A", "from-env")
+    monkeypatch.delenv("TANDEM_TEST_B", raising=False)
+    load_config(None)
+    assert os.environ["TANDEM_TEST_A"] == "from-env"
+    assert os.environ["TANDEM_TEST_B"] == "from-file"
+    monkeypatch.delenv("TANDEM_TEST_B")
+
+
+def test_overlay_replace_marker_replaces_repo_context(tmp_path):
+    repo = git_repo(tmp_path / "shop")
+    (repo / ".tandem").mkdir()
+    (repo / ".tandem/context.md").write_text("team context\n")
+    overlay = config.config_dir_projects() / "shop.md"
+    overlay.parent.mkdir(parents=True, exist_ok=True)
+    overlay.write_text("<!-- replace -->\nmy context\n")
+    text, _ = project_context(repo)
+    assert "my context" in text and "team context" not in text
+    overlay.write_text("my addition\n")
+    text, _ = project_context(repo)
+    assert text.index("team context") < text.index("my addition")
+
+
+def test_project_name_uses_main_checkout_and_mapping(tmp_path):
+    repo = git_repo(tmp_path / "shop")
+    subprocess.run(["git", "-C", str(repo), "commit", "-q", "--allow-empty", "-m", "init"], check=True,
+                   env={**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"})
+    worktree = tmp_path / "wt"
+    subprocess.run(["git", "-C", str(repo), "worktree", "add", "-q", str(worktree)], check=True)
+    assert config.project_name(worktree) == "shop"
+    write_user_config(f'[projects]\n"{repo}" = "storefront"\n')
+    assert config.project_name(worktree) == "storefront"
+
+
+def test_overlay_allow_without_common_model_allows_none(tmp_path):
+    import subprocess
+    from tandem import config as config_mod
+    repo = tmp_path / "proj"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    user = config_mod.user_config_file()
+    user.parent.mkdir(parents=True, exist_ok=True)
+    user.write_text('[models]\nallow = ["model-a"]\n')
+    overlay = config_mod.config_dir_projects() / "proj.toml"
+    overlay.parent.mkdir(parents=True, exist_ok=True)
+    overlay.write_text('[models]\nallow = ["model-b"]\n')
+    cfg = config_mod.load_config(repo)
+    assert not cfg.is_allowed("model-a") and not cfg.is_allowed("model-b")

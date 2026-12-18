@@ -1,0 +1,122 @@
+# Configuration
+
+## Layers
+
+From lowest to highest priority:
+
+1. **Built-in defaults** (`src/tandem/defaults.toml`).
+2. **The repository** (optional): `.tandem/context.md`, text shared with every delegate working in that repository,
+   such as where the guides are or which checks to run. Nobody on the team has to use tandem for it to exist. A
+   repository can only share context: any setting found in a `.tandem/*.toml` file is ignored and reported.
+3. **Your config**: `~/.config/tandem/config.toml` (`$XDG_CONFIG_HOME/tandem/` when set), and secrets from your
+   environment or `~/.config/tandem/.env` (variables already set in the environment win).
+4. **Your per-project overlay**: `~/.config/tandem/projects/<project>.toml` and `<project>.md`. The project name is
+   the directory name of the main checkout, or the name given in `[projects]`. The `.md` is appended to the
+   repository's context, or replaces it when its first line is `<!-- replace -->`. The `.toml` may only narrow your
+   limits: lower budgets, `max_tokens`, `max_price`, `timeout` or effort, remove models, add `work_deny` rules. Anything
+   that would widen them is ignored with a warning.
+5. **Flags of one delegation** (`--profile`, `--model`, `--effort`): checked against your allowlists.
+
+`tandem config show` prints every effective value with its source; `tandem config show --profiles` prints the
+profiles with the model and effort each resolves to.
+
+## Keys
+
+### Top level
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `report_language` | `"en"` | language of the delegates' reports (`fr`, `es`, `de`... or a language name) |
+| `max_parallel` | `4` | delegations allowed at once |
+| `catalog_ttl_hours` | `24` | how long the provider's model list is cached |
+| `family_pattern` | see defaults | regex with named groups `version` and `family` splitting a model id |
+
+The default pattern reads `vendor-6.2-pro` as family `pro`, version 6.2, and ignores a `provider/` prefix. Models that
+do not match have no family: they can still be pinned with `model`.
+
+### `[provider]`
+
+| Key | Meaning |
+| --- | --- |
+| `preset` | `litellm`, `openrouter`, `openai`, `ollama` or `custom` (see [providers.md](providers.md)) |
+| `base_url` | provider URL without `/v1` |
+| `key_env` | name of the environment variable holding the key; empty for none. The key is never written anywhere |
+| `unreachable_hint` | added to the error when the provider cannot be reached, e.g. `"Is your VPN on?"` |
+
+### `[models]`
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `allow` | `[]` | when not empty, only these model ids can be used |
+| `deny` | `[]` | never these |
+| `efforts` | all | reasoning efforts allowed, among `none minimal low medium high xhigh max` |
+
+A profile whose `effort` is not in `efforts` is a configuration error.
+
+### `[budget]`
+
+| Key | Meaning |
+| --- | --- |
+| `daily` | estimated cost per day (catalog prices times tokens reported by OpenCode) |
+| `daily_tokens` | tokens per day; the only limit that applies to models with unknown prices |
+| `hard` | `true`: `--over-budget` is refused |
+
+Before a delegation starts, tandem adds today's spend, the worst case of the delegations still running and its own
+worst case (`max_tokens` at the output price). Above a budget it refuses, unless `--over-budget` is passed and the
+budget is not hard. A profile without `max_tokens` is not bounded: tandem warns.
+
+### `[profiles.<name>]`
+
+The four default profiles are `explore`, `code`, `review` and `critical`; you can add your own.
+
+| Key | Meaning |
+| --- | --- |
+| `description` | the task the profile is for; Claude reads it to choose |
+| `family` | follow the newest model of this family |
+| `model` | pin this exact model id (wins over `family`) |
+| `effort` | reasoning effort |
+| `timeout` | seconds |
+| `max_price` | highest output price per million tokens accepted |
+| `max_tokens` | stop the delegation above this many tokens (status `budget`) |
+| `fallback` | model ids or families tried in order when the main choice is unavailable |
+| `on_missing` | `fallback` (default) or `fail` when a pinned model disappears |
+
+**How a family follows the provider.** The first time, a family resolves to its newest version, and tandem keeps
+that model's prices as the profile's reference. Later, a version is adopted by itself only if it costs no more (input
+and output) than the reference; otherwise tandem keeps the previous one and proposes the newer one in `tandem doctor`
+and `tandem models sync`. When the previous model is removed and every remaining version costs more, the profile goes
+to its `fallback` list. Families named in `fallback` have no reference: they take their newest version within
+`max_price`, so set `max_price` on profiles where that matters.
+
+**Efforts.** When a model is known to refuse an effort (`tandem doctor --probe MODEL`), tandem uses the next lower
+allowed one and says so. A model without reasoning gets no effort.
+
+### `[permissions]`
+
+| Key | Meaning |
+| --- | --- |
+| `review_allow` | extra shell commands allowed in review mode (the base denies still win) |
+| `review_dirs` | extra directories review mode may read, e.g. a neighbouring repository |
+| `work_deny` | extra shell commands denied in work mode |
+
+### `[eco]`
+
+Economy mode turns on when Claude's own quota is high, so Claude delegates more. It never changes budgets.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `five_hour` | `75` | % of the 5-hour window |
+| `weekly` | `85` | % of the weekly window |
+| `min_reset_minutes` | `30` | ignore the 5-hour window when it resets sooner |
+| `max_age_hours` | `6` | ignore quota data older than this |
+
+### `[projects]`
+
+Maps a checkout path to a project name for the overlays: `"~/code/my-service" = "my-service"`.
+
+## Files
+
+- Config: `~/.config/tandem/` (`config.toml`, `.env`, `projects/`).
+- State: `~/.local/state/tandem/` (`$XDG_STATE_HOME/tandem/`): `runs/` (one directory per delegation with brief,
+  events, live log, result and metadata), `current/` (running delegations), `catalog.json`, `resolved.json`,
+  `probes.json`, `installed.json`.

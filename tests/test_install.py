@@ -1,0 +1,99 @@
+import json
+import time
+from pathlib import Path
+
+import pytest
+
+from tandem import cli, install, paths
+from tandem.catalog import Catalog, ModelInfo
+from tandem.config import load_config
+
+
+def m(id_, family, version, out):
+    return ModelInfo(id_, family, version, out / 5, out, True, 900000)
+
+
+CATALOG = Catalog({x.id: x for x in [m("vendor-6-lite", "lite", (6,), 0.5), m("vendor-6.1-mid", "mid", (6, 1), 5.0),
+                                     m("vendor-6.2-pro", "pro", (6, 2), 10.0), m("vendor-6.3-ultra", "ultra", (6, 3), 40.0)]},
+                  time.time())
+
+
+@pytest.fixture
+def provider(monkeypatch):
+    monkeypatch.setenv("TANDEM_TEST_KEY", "sk-sentinel")
+    monkeypatch.setattr(install, "fetch_catalog", lambda provider, pattern, key: CATALOG)
+
+
+def run_init(*extra):
+    return cli.main(["init", "--yes", "--preset", "litellm", "--base-url", "https://gateway.example.test/v1",
+                     "--key-env", "TANDEM_TEST_KEY", *extra])
+
+
+def test_init_noninteractive_writes_config_and_links_skill(provider, isolated_home):
+    assert run_init() == 0
+    cfg = load_config(None)
+    assert cfg.provider.base_url == "https://gateway.example.test"
+    assert {n: p.family for n, p in cfg.profiles.items()} == {"explore": "lite", "code": "mid", "review": "pro", "critical": "ultra"}
+    link = Path(isolated_home) / ".claude/skills/tandem"
+    assert link.is_symlink() and (link / "SKILL.md").is_file()
+    assert "sk-sentinel" not in paths.config_dir().joinpath("config.toml").read_text()
+
+
+def test_init_hooks_backup_and_keep_user_statusline(provider, isolated_home):
+    settings = Path(isolated_home) / ".claude/settings.json"
+    settings.parent.mkdir(parents=True)
+    settings.write_text(json.dumps({"statusLine": {"type": "command", "command": "my-line"}, "model": "x"}))
+    assert run_init("--hooks") == 0
+    data = json.loads(settings.read_text())
+    assert "--wrap my-line" in data["statusLine"]["command"]
+    assert data["model"] == "x"
+    assert len(data["hooks"]["UserPromptSubmit"]) == 1
+    assert list(settings.parent.glob("settings.json.bak.*"))
+
+
+def test_init_is_idempotent(provider, isolated_home):
+    run_init("--hooks")
+    run_init("--hooks")
+    data = json.loads((Path(isolated_home) / ".claude/settings.json").read_text())
+    assert len(data["hooks"]["SessionStart"]) == 1 and len(data["hooks"]["UserPromptSubmit"]) == 1
+
+
+def test_uninstall_removes_only_recorded_items(provider, isolated_home):
+    settings = Path(isolated_home) / ".claude/settings.json"
+    settings.parent.mkdir(parents=True)
+    other = {"hooks": [{"type": "command", "command": "their-hook"}]}
+    settings.write_text(json.dumps({"statusLine": {"type": "command", "command": "my-line"},
+                                    "hooks": {"SessionStart": [other]}}))
+    run_init("--hooks")
+    assert cli.main(["uninstall"]) == 0
+    data = json.loads(settings.read_text())
+    assert data["statusLine"] == {"type": "command", "command": "my-line"}
+    assert data["hooks"] == {"SessionStart": [other]}
+    assert not (Path(isolated_home) / ".claude/skills/tandem").exists()
+    assert paths.config_dir().joinpath("config.toml").is_file()
+
+
+def test_init_refuses_missing_key(monkeypatch, isolated_home):
+    monkeypatch.delenv("TANDEM_TEST_KEY", raising=False)
+    assert run_init() == 2
+
+
+def test_two_families_still_fill_every_profile():
+    small = Catalog({x.id: x for x in [m("vendor-6-lite", "lite", (6,), 0.5), m("vendor-6.2-pro", "pro", (6, 2), 10.0)]}, 0)
+    profiles, _ = install.propose_profiles(small)
+    assert {n: p["family"] for n, p in profiles.items()} == {"explore": "lite", "code": "lite", "review": "pro", "critical": "pro"}
+
+
+def test_uninstall_keeps_relinked_skill_and_survives_removed_hooks(provider, isolated_home):
+    run_init("--hooks")
+    link = Path(isolated_home) / ".claude/skills/tandem"
+    link.unlink()
+    elsewhere = Path(isolated_home) / "my-skill"
+    elsewhere.mkdir()
+    link.symlink_to(elsewhere)
+    settings = Path(isolated_home) / ".claude/settings.json"
+    data = json.loads(settings.read_text())
+    data.pop("hooks")
+    settings.write_text(json.dumps(data))
+    assert cli.main(["uninstall"]) == 0
+    assert link.is_symlink()

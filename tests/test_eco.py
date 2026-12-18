@@ -1,0 +1,83 @@
+import io
+import json
+import time
+
+from tandem import cli, eco, hooks, paths
+from tandem.config import EcoSettings
+
+S = EcoSettings()
+
+
+def rate(five=None, five_reset=None, week=None, week_reset=None, age=0):
+    data = {}
+    if five is not None:
+        data["five_hour"] = {"used_percentage": five, "resets_at": five_reset}
+    if week is not None:
+        data["seven_day"] = {"used_percentage": week, "resets_at": week_reset}
+    eco.record_rate(data)
+    if age:
+        path = paths.state_dir() / "claude-rate.json"
+        stored = json.loads(path.read_text())
+        stored["at"] -= age
+        path.write_text(json.dumps(stored))
+
+
+def test_forced_expires():
+    eco.force(1)
+    assert eco.state(S).source == "forced"
+    (paths.state_dir() / "eco-until").write_text(str(time.time() - 1))
+    assert eco.state(S).source == "off"
+
+
+def test_suspended_until_five_hour_reset():
+    reset = time.time() + 3 * 3600
+    rate(five=90, five_reset=reset)
+    assert eco.state(S).active
+    assert abs(eco.suspend(S) - reset) < 1
+    state = eco.state(S)
+    assert (state.active, state.source) == (False, "suspended")
+
+
+def test_auto_from_five_hour():
+    rate(five=80, five_reset=time.time() + 2 * 3600)
+    state = eco.state(S)
+    assert state.active and state.source == "auto" and "5-hour" in state.why
+
+
+def test_five_hour_ignored_near_reset_but_weekly_applies():
+    rate(five=95, five_reset=time.time() + 10 * 60)
+    assert not eco.state(S).active
+    rate(five=95, five_reset=time.time() + 10 * 60, week=90, week_reset=time.time() + 86400)
+    assert "weekly" in eco.state(S).why
+
+
+def test_stale_rate_ignored():
+    rate(five=99, five_reset=time.time() + 4 * 3600, age=7 * 3600)
+    assert not eco.state(S).active
+
+
+def test_eco_command_cycle(capsys):
+    assert cli.main(["eco", "on", "2"]) == 0
+    assert "forced" in capsys.readouterr().out
+    assert cli.main(["eco", "auto"]) == 0
+    assert eco.state(S).source == "off"
+
+
+def test_prompt_submit_silent_when_off(monkeypatch, capsys):
+    monkeypatch.setattr("sys.stdin", io.StringIO("{}"))
+    hooks.prompt_submit()
+    assert capsys.readouterr().out == ""
+    eco.force(1)
+    monkeypatch.setattr("sys.stdin", io.StringIO("{}"))
+    hooks.prompt_submit()
+    assert "ECONOMY MODE ON" in capsys.readouterr().out
+
+
+def test_statusline_wraps_user_line_and_records_rate(monkeypatch, capsys):
+    payload = {"rate_limits": {"five_hour": {"used_percentage": 42, "resets_at": time.time() + 3600}}}
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(payload)))
+    hooks.statusline(["--wrap", "echo my own line"])
+    out = capsys.readouterr().out.splitlines()
+    assert out[0] == "my own line"
+    assert "5h" in out[1] and "tandem 0 running" in out[1]
+    assert (paths.state_dir() / "claude-rate.json").is_file()

@@ -1,0 +1,57 @@
+# Built-in defaults. The user config (~/.config/tandem/config.toml) overrides any of these values.
+# Profiles ship without a model: `tandem init` resolves them against the provider's catalog.
+
+report_language = "en"
+max_parallel = 4
+catalog_ttl_hours = 24
+# A model id is split into a family and a version: "vendor-6.2-pro" gives family "pro", version 6.2.
+family_pattern = '^(?:.*?-)?(?P<version>\d+(?:\.\d+)*)-(?P<family>[a-z][a-z0-9]*)$'
+
+[provider]
+preset = "custom"
+base_url = ""
+key_env = ""
+unreachable_hint = ""
+
+[models]
+allow = []
+deny = []
+efforts = ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
+
+[budget]
+hard = false
+
+[profiles.explore]
+description = "Map unfamiliar code, find where something is done, summarize logs or a long document."
+effort = "medium"
+timeout = 1200
+on_missing = "fallback"
+
+[profiles.code]
+description = "Write mechanical code in an isolated worktree: tests, repetitive refactors, boilerplate."
+effort = "high"
+timeout = 2400
+on_missing = "fallback"
+
+[profiles.review]
+description = "Review a pull request or a large diff, audit a module, cross-review an important change."
+effort = "high"
+timeout = 2700
+on_missing = "fallback"
+
+[profiles.critical]
+description = "Second opinion where a wrong answer is expensive: architecture, security, a hard bug. Never by default."
+effort = "xhigh"
+timeout = 3600
+on_missing = "fallback"
+
+[permissions]
+review_allow = []
+review_dirs = []
+work_deny = []
+
+[eco]
+five_hour = 75.0
+weekly = 85.0
+min_reset_minutes = 30
+max_age_hours = 6

@@ -1,0 +1,44 @@
+# Example ~/.config/tandem/config.toml for a company LiteLLM gateway. Every key: docs/configuration.md.
+report_language = "en"
+max_parallel = 4
+
+[provider]
+preset = "litellm"
+base_url = "https://llm-gateway.example.com"
+key_env = "LLM_GATEWAY_KEY"          # the key itself goes in the environment or ~/.config/tandem/.env
+unreachable_hint = "Is your VPN on?"
+
+[models]
+# allow = ["vendor-6.1-mid", "vendor-6.2-pro"]   # empty: every model the provider offers
+deny = ["vendor-6.3-ultra"]
+efforts = ["low", "medium", "high", "xhigh"]
+
+[budget]
+daily = 10.0          # estimated cost per day
+daily_tokens = 5000000
+hard = false          # true: --over-budget is refused
+
+[profiles.explore]
+family = "lite"
+
+[profiles.code]
+family = "mid"
+max_tokens = 400000
+
+[profiles.review]
+family = "pro"
+max_tokens = 600000
+fallback = ["mid"]
+
+[profiles.critical]
+model = "vendor-6.2-pro"   # pinned: never changes by itself
+effort = "xhigh"
+on_missing = "fail"
+
+[permissions]
+review_allow = ["make lint*"]
+review_dirs = ["~/code/neighbour-repo"]
+work_deny = ["make deploy*"]
+
+[projects]
+"~/code/my-service" = "my-service"

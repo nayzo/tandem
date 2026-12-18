@@ -1,0 +1,110 @@
+import json
+from pathlib import Path
+
+import pytest
+
+from tandem import runner
+from tandem.catalog import ModelInfo
+from tandem.config import load_config
+from tandem.selection import Choice
+
+PRO = ModelInfo("vendor-6.2-pro", "pro", (6, 2), 2.0, 10.0, True, 900000)
+FAKES = Path(__file__).parent / "fakes"
+
+
+@pytest.fixture
+def fake(monkeypatch, tmp_path):
+    monkeypatch.setenv("PATH", f"{FAKES}:{__import__('os').environ['PATH']}")
+    args = tmp_path / "args.json"
+    monkeypatch.setenv("FAKE_OPENCODE_ARGS", str(args))
+    return args
+
+
+def request(tmp_path, **kw):
+    defaults = dict(mode="review", project_dir=tmp_path, brief="Check a.py", title="Check A", profile="review",
+                    choice=Choice(PRO.id, "high", "selector", PRO), config=load_config(None), attachments=[],
+                    session=None, timeout=60)
+    defaults.update(kw)
+    return runner.RunRequest(**defaults)
+
+
+def test_ok_run_records_everything(fake, tmp_path, monkeypatch):
+    monkeypatch.setenv("FAKE_OPENCODE", "ok")
+    run_dir = runner.new_run_dir("Check A")
+    result = runner.run(request(tmp_path, project_context="Use pytest."), run_dir)
+    assert result.status == "ok" and result.session_id == "ses_fake"
+    assert result.tokens == {"input": 1000, "output": 200, "reasoning": 100, "cache_read": 50}
+    assert result.cost == pytest.approx((1050 * 2.0 + 300 * 10.0) / 1e6)
+    assert "All good." in (run_dir / "result.md").read_text()
+    meta = json.loads((run_dir / "meta.json").read_text())
+    assert meta["status"] == "ok" and meta["model"] == "vendor-6.2-pro"
+    live = (run_dir / "live.log").read_text()
+    assert "read: /repo/a.py" in live and "delegate finished: ok" in live
+    sent = json.loads(fake.read_text())
+    assert sent["disable"] == "1"
+    assert sent["argv"][:4] == ["run", "--agent", "tandem-review", "--model"]
+    brief = (run_dir / "brief.md").read_text()
+    assert "Use pytest." in brief and "Check a.py" in brief
+    assert sent["argv"][sent["argv"].index("--file") + 1] == str(run_dir / "brief.md")
+
+
+def test_session_and_attachments_passed(fake, tmp_path, monkeypatch):
+    monkeypatch.setenv("FAKE_OPENCODE", "ok")
+    note = tmp_path / "note.md"
+    note.write_text("x")
+    runner.run(request(tmp_path, session="ses_prev", attachments=[note]), runner.new_run_dir("t"))
+    argv = json.loads(fake.read_text())["argv"]
+    assert argv[argv.index("--session") + 1] == "ses_prev"
+    assert str(note) in argv
+
+
+def test_failure_reported(fake, tmp_path, monkeypatch):
+    monkeypatch.setenv("FAKE_OPENCODE", "error")
+    run_dir = runner.new_run_dir("t")
+    assert runner.run(request(tmp_path), run_dir).status == "error"
+    assert "boom" in (run_dir / "live.log").read_text()
+
+
+def test_stalled_when_no_event(fake, tmp_path, monkeypatch):
+    monkeypatch.setenv("FAKE_OPENCODE", "silent")
+    monkeypatch.setattr(runner, "STARTUP_TIMEOUT_S", 1)
+    monkeypatch.setattr(runner, "STOP_GRACE_S", 2)
+    assert runner.run(request(tmp_path), runner.new_run_dir("t")).status == "stalled"
+
+
+def test_token_cap_stops_run(fake, tmp_path, monkeypatch):
+    monkeypatch.setenv("FAKE_OPENCODE", "big")
+    run_dir = runner.new_run_dir("t")
+    result = runner.run(request(tmp_path, max_tokens=2000), run_dir)
+    assert result.status == "budget"
+    assert json.loads((run_dir / "meta.json").read_text())["status"] == "budget"
+
+
+def test_key_never_written_even_if_opencode_prints_it(fake, tmp_path, monkeypatch, capsys):
+    from tandem import paths
+    secret = "sk-sentinel-runner-9999"
+    monkeypatch.setenv("TANDEM_TEST_KEY", secret)
+    monkeypatch.setenv("FAKE_OPENCODE", "leak")
+    cfg = paths.config_dir() / "config.toml"
+    cfg.parent.mkdir(parents=True, exist_ok=True)
+    cfg.write_text('[provider]\nbase_url = "https://gateway.example.test"\nkey_env = "TANDEM_TEST_KEY"\n')
+    run_dir = runner.new_run_dir("t")
+    runner.run(request(tmp_path, config=load_config(None)), run_dir)
+    for path in run_dir.iterdir():
+        assert secret not in path.read_text(), path.name
+    assert secret not in capsys.readouterr().out
+    assert "***" in (run_dir / "stderr.log").read_text()
+
+
+def test_review_runs_with_read_only_git_env(fake, tmp_path, monkeypatch):
+    monkeypatch.setenv("FAKE_OPENCODE", "ok")
+    seen = {}
+    real = runner.subprocess.Popen
+
+    def spy(cmd, **kw):
+        seen.update(kw["env"])
+        return real(cmd, **kw)
+
+    monkeypatch.setattr(runner.subprocess, "Popen", spy)
+    runner.run(request(tmp_path), runner.new_run_dir("t"))
+    assert seen["GIT_OPTIONAL_LOCKS"] == "0" and seen["GIT_CONFIG_VALUE_0"] == "false"

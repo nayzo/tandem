@@ -1,0 +1,165 @@
+"""Daily spend, from the runs of today plus what running delegations may still spend.
+
+Costs are estimates: tokens reported by OpenCode times the catalog prices, never the provider's invoice. Each running
+delegation reserves its worst case (`max_tokens` at the output price) in `<state dir>/current/<pid>.json`, so parallel
+delegations are counted before they spend.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import fcntl
+import json
+import os
+from datetime import datetime
+from pathlib import Path
+
+from tandem import paths
+from tandem.catalog import ModelInfo
+from tandem.config import Config, Profile
+from tandem.selection import Choice
+
+
+class BudgetExceeded(Exception):
+    pass
+
+
+def total_tokens(tokens: dict[str, int]) -> int:
+    return sum(int(tokens.get(k, 0)) for k in ("input", "cache_read", "output", "reasoning"))
+
+
+def estimate_cost(tokens: dict[str, int], info: ModelInfo) -> float | None:
+    if info.input_price is None or info.output_price is None:
+        return None
+    cache_price = info.input_price if info.cache_price is None else info.cache_price
+    writing = int(tokens.get("output", 0)) + int(tokens.get("reasoning", 0))
+    return (int(tokens.get("input", 0)) * info.input_price + int(tokens.get("cache_read", 0)) * cache_price
+            + writing * info.output_price) / 1_000_000
+
+
+def worst_case(profile: Profile, info: ModelInfo) -> tuple[int | None, float | None]:
+    if profile.max_tokens is None:
+        return None, None
+    cost = None if info.output_price is None else profile.max_tokens * info.output_price / 1_000_000
+    return profile.max_tokens, cost
+
+
+def spent_today() -> tuple[int, float, bool]:
+    prefix = datetime.now().strftime("%Y%m%d-")
+    tokens, cost, unknown = 0, 0.0, False
+    runs = paths.runs_dir()
+    if not runs.is_dir():
+        return 0, 0.0, False
+    for run in runs.glob(prefix + "*"):
+        try:
+            meta = json.loads((run / "meta.json").read_text())
+        except (FileNotFoundError, json.JSONDecodeError):
+            continue
+        tokens += total_tokens(meta.get("tokens") or {})
+        if meta.get("cost") is None:
+            unknown = unknown or bool(meta.get("tokens"))
+        else:
+            cost += float(meta["cost"])
+    return tokens, round(cost, 6), unknown
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def _entry(pid: int) -> Path:
+    return paths.current_dir() / f"{pid}.json"
+
+
+@contextlib.contextmanager
+def admission_lock():
+    """Inter-process lock around 'check running delegations and budget, then reserve'."""
+    paths.state_dir().mkdir(parents=True, exist_ok=True)
+    with open(paths.state_dir() / "admission.lock", "w") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(handle, fcntl.LOCK_UN)
+
+
+def reserve(pid: int, tokens: int | None, cost: float | None, meta: dict | None = None) -> None:
+    paths.current_dir().mkdir(parents=True, exist_ok=True)
+    payload = {**(meta or {}), "pid": pid, "reserved_tokens": tokens or 0, "reserved_cost": cost or 0.0}
+    tmp = paths.current_dir() / f".{pid}.tmp"  # never read half-written: running() only globs *.json
+    tmp.write_text(json.dumps(payload))
+    tmp.replace(_entry(pid))
+
+
+def release(pid: int) -> None:
+    _entry(pid).unlink(missing_ok=True)
+
+
+def running() -> list[dict]:
+    """Live delegations; entries of dead processes are removed."""
+    entries = []
+    current = paths.current_dir()
+    if not current.is_dir():
+        return entries
+    for path in current.glob("*.json"):
+        try:
+            data = json.loads(path.read_text())
+            pid = int(data["pid"])
+        except (FileNotFoundError, json.JSONDecodeError, KeyError, ValueError):
+            path.unlink(missing_ok=True)
+            continue
+        if _alive(pid):
+            entries.append(data)
+        else:
+            path.unlink(missing_ok=True)
+    return entries
+
+
+def reserved(exclude_pid: int | None = None) -> tuple[int, float]:
+    tokens, cost = 0, 0.0
+    for entry in running():
+        if entry["pid"] == exclude_pid:
+            continue
+        tokens += int(entry.get("reserved_tokens", 0))
+        cost += float(entry.get("reserved_cost", 0.0))
+    return tokens, round(cost, 6)
+
+
+def check(config: Config, profile: Profile, choice: Choice, over_budget: bool) -> list[str]:
+    """Warnings to show; raises BudgetExceeded when today's spend, reservations and this worst case pass a budget."""
+    warnings: list[str] = []
+    if config.daily_budget is None and config.daily_token_budget is None:
+        return warnings
+    spent_tokens, spent_cost, unknown = spent_today()
+    held_tokens, held_cost = reserved(exclude_pid=os.getpid())
+    worst_tokens, worst_cost = worst_case(profile, choice.info)
+    if worst_tokens is None:
+        warnings.append(f"profile {profile.name} has no max_tokens: this delegation is not bounded by the daily budget")
+    problems = []
+    if config.daily_token_budget is not None:
+        planned = spent_tokens + held_tokens + (worst_tokens or 0)
+        if planned > config.daily_token_budget:
+            problems.append(f"tokens: {spent_tokens} spent + {held_tokens} reserved + {worst_tokens or 0} worst case > {config.daily_token_budget}")
+    if config.daily_budget is not None:
+        if choice.info.output_price is None:
+            warnings.append(f"price of {choice.model} unknown: only the token budget applies to it")
+        else:
+            planned_cost = spent_cost + held_cost + (worst_cost or 0.0)
+            if planned_cost > config.daily_budget:
+                problems.append(f"cost: {spent_cost:.2f} spent + {held_cost:.2f} reserved + {worst_cost or 0:.2f} worst case > {config.daily_budget:.2f}")
+        if unknown:
+            warnings.append("some runs of today have an unknown cost: the spent amount is a lower bound")
+    if not problems:
+        return warnings
+    message = "daily budget exceeded (" + "; ".join(problems) + ")"
+    if over_budget and not config.hard_daily_budget:
+        return warnings + [f"running over budget on request: {message}"]
+    if over_budget:
+        raise BudgetExceeded(message + ": the budget is hard ([budget] hard = true), --over-budget refused")
+    raise BudgetExceeded(message + ": pass --over-budget to run anyway")

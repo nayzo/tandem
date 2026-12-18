@@ -1,0 +1,115 @@
+"""Run history, estimated cost and the effective configuration."""
+
+from __future__ import annotations
+
+import json
+from collections import defaultdict
+from datetime import datetime
+
+from tandem import paths
+from tandem.budget import total_tokens
+from tandem.catalog import ProviderAuthError, ProviderUnreachable, load_catalog
+from tandem.config import Config
+from tandem.selection import SelectionError, choose
+
+
+def load_runs(prefix: str = "") -> list[dict]:
+    runs = paths.runs_dir()
+    if not runs.is_dir():
+        return []
+    found = []
+    for run in sorted(runs.glob(prefix + "*")):
+        try:
+            meta = json.loads((run / "meta.json").read_text())
+        except (OSError, json.JSONDecodeError):
+            continue
+        meta["run_dir"] = str(run)
+        meta["stamp"] = run.name[:15]
+        found.append(meta)
+    return found
+
+
+def _cost(value: float | None) -> str:
+    return "unknown" if value is None else f"{value:.4f}"
+
+
+def runs(today: bool, last: int) -> int:
+    selected = load_runs(datetime.now().strftime("%Y%m%d-") if today else "")
+    for meta in selected[-last:] if last else selected:
+        when = datetime.strptime(meta["stamp"], "%Y%m%d-%H%M%S").strftime("%m-%d %H:%M")
+        print(f"{when}  {meta.get('status', '?'):<11} {meta.get('profile', '?'):<9} {meta.get('model', '?'):<24} "
+              f"{meta.get('effort', '?'):<7} {meta.get('duration_s', 0):>5}s {total_tokens(meta.get('tokens') or {}):>9} tok "
+              f"{_cost(meta.get('cost')):>9}  {meta.get('title', '')}")
+    if not selected:
+        print("no delegation yet")
+    return 0
+
+
+def cost(month: bool) -> int:
+    prefix = datetime.now().strftime("%Y%m" if month else "%Y%m%d-")
+    by_model: dict[str, list[float]] = defaultdict(lambda: [0, 0.0, 0])
+    by_profile: dict[str, list[float]] = defaultdict(lambda: [0, 0.0, 0])
+    unknown = 0
+    for meta in load_runs(prefix):
+        tokens = total_tokens(meta.get("tokens") or {})
+        for table, key in ((by_model, meta.get("model", "?")), (by_profile, meta.get("profile", "?"))):
+            table[key][0] += 1
+            table[key][2] += tokens
+            if meta.get("cost") is not None:
+                table[key][1] += float(meta["cost"])
+        if meta.get("cost") is None and tokens:
+            unknown += 1
+    period = "this month" if month else "today"
+    total = sum(row[1] for row in by_model.values())
+    print(f"estimated cost {period}: {total:.4f} (catalog prices times reported tokens, not an invoice)")
+    for title, table in (("by model", by_model), ("by profile", by_profile)):
+        print(f"{title}:")
+        for key, (count, value, tokens) in sorted(table.items(), key=lambda item: -item[1][1]):
+            print(f"  {key:<26} {int(count):>4} runs {int(tokens):>11} tok {value:>10.4f}")
+    if unknown:
+        print(f"{unknown} run(s) with unknown price, not counted in the cost")
+    return 0
+
+
+def config_show(config: Config, profiles_only: bool) -> int:
+    if profiles_only:
+        try:
+            catalog = load_catalog(config)
+        except (ProviderUnreachable, ProviderAuthError) as exc:
+            catalog = None
+            print(f"(catalog unavailable: {exc})")
+        for name, profile in config.profiles.items():
+            resolved = "?"
+            if catalog is not None:
+                try:
+                    choice = choose(config, name, catalog, remember=False)
+                    resolved = f"{choice.model}, effort {choice.effort}"
+                except SelectionError as exc:
+                    resolved = f"unavailable ({exc})"
+            print(f"{name}: {profile.description}\n  -> {resolved}")
+        return 0
+    for key in sorted(config.sources):
+        value = _lookup(config, key)
+        print(f"{key} = {value!r}  [{config.sources[key]}]")
+    if config.project:
+        print(f"(project: {config.project})")
+    for warning in config.warnings:
+        print(f"note: {warning}")
+    return 0
+
+
+def _lookup(config: Config, dotted: str):
+    parts = dotted.split(".")
+    if parts[0] == "profiles" and len(parts) == 3 and parts[1] in config.profiles:
+        return getattr(config.profiles[parts[1]], parts[2], None)
+    mapping = {
+        "provider": config.provider, "permissions": config.permissions, "eco": config.eco,
+    }
+    if parts[0] in mapping and len(parts) == 2:
+        return getattr(mapping[parts[0]], parts[1], None)
+    if parts[0] == "models" and len(parts) == 2:
+        return getattr(config, parts[1], None)
+    if parts[0] == "budget" and len(parts) == 2:
+        return {"daily": config.daily_budget, "daily_tokens": config.daily_token_budget, "hard": config.hard_daily_budget}.get(parts[1])
+    return getattr(config, dotted, None)
+

@@ -1,0 +1,97 @@
+import json
+import os
+import time
+from datetime import datetime
+
+import pytest
+
+from tandem import budget, paths
+from tandem.budget import BudgetExceeded, check, estimate_cost, reserve, release, reserved, spent_today
+from tandem.catalog import ModelInfo
+from tandem.config import load_config
+from tandem.selection import Choice
+
+PRO = ModelInfo("vendor-6.2-pro", "pro", (6, 2), 2.0, 10.0, True, 900000)
+UNPRICED = ModelInfo("vendor-7-pro", "pro", (7,), None, None, True, 900000)
+
+
+def config(text):
+    path = paths.config_dir() / "config.toml"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    return load_config(None)
+
+
+def past_run(tokens, cost, when=None):
+    stamp = (when or datetime.now()).strftime("%Y%m%d-%H%M%S")
+    run = paths.runs_dir() / f"{stamp}-task-{len(list(paths.runs_dir().glob('*'))) if paths.runs_dir().exists() else 0}"
+    run.mkdir(parents=True)
+    (run / "meta.json").write_text(json.dumps({"tokens": tokens, "cost": cost}))
+
+
+def test_estimate_cost_counts_reasoning_as_output():
+    tokens = {"input": 1_000_000, "cache_read": 0, "output": 100_000, "reasoning": 100_000}
+    assert estimate_cost(tokens, PRO) == pytest.approx(2.0 + 2.0)
+
+
+def test_cached_tokens_use_cache_price_when_known():
+    cached = ModelInfo("vendor-6.2-pro", "pro", (6, 2), 2.0, 10.0, True, 900000, None, 0.2)
+    assert estimate_cost({"cache_read": 1_000_000}, cached) == pytest.approx(0.2)
+    assert estimate_cost({"cache_read": 1_000_000}, PRO) == pytest.approx(2.0)
+
+
+def test_unknown_price_returns_none():
+    assert estimate_cost({"input": 10, "output": 10}, UNPRICED) is None
+
+
+def test_spent_today_ignores_older_runs():
+    past_run({"input": 100, "output": 50, "reasoning": 0}, 1.5)
+    past_run({"input": 999, "output": 999, "reasoning": 0}, 9.0, when=datetime(2020, 1, 1))
+    assert spent_today() == (150, 1.5, False)
+
+
+def test_reservation_of_running_delegation_counts():
+    reserve(os.getpid(), 1000, 0.5)
+    assert reserved() == (1000, 0.5)
+    release(os.getpid())
+    assert reserved() == (0, 0.0)
+
+
+def test_dead_reservation_ignored_and_removed():
+    paths.current_dir().mkdir(parents=True)
+    dead = paths.current_dir() / "999999.json"
+    dead.write_text(json.dumps({"pid": 999999, "reserved_tokens": 5000, "reserved_cost": 3.0}))
+    assert reserved() == (0, 0.0)
+    assert not dead.exists()
+
+
+def test_second_delegation_sees_first_reservation():
+    cfg = config('[budget]\ndaily = 2.0\n[profiles.review]\nfamily = "pro"\nmax_tokens = 100000\n')
+    choice = Choice(PRO.id, "high", "selector", PRO)
+    check(cfg, cfg.profiles["review"], choice, over_budget=False)  # worst case 1.0
+    other = os.getppid()  # another live delegation
+    reserve(other, 100000, 1.0)
+    past_run({"input": 0, "output": 50000, "reasoning": 0}, 0.5)
+    with pytest.raises(BudgetExceeded):
+        check(cfg, cfg.profiles["review"], choice, over_budget=False)
+    release(other)
+
+
+def test_over_budget_flag_refused_when_hard():
+    cfg = config('[budget]\ndaily = 1.0\n[profiles.review]\nfamily = "pro"\nmax_tokens = 200000\n')
+    choice = Choice(PRO.id, "high", "selector", PRO)
+    warnings = check(cfg, cfg.profiles["review"], choice, over_budget=True)
+    assert any("over" in w for w in warnings)
+    cfg = config('[budget]\ndaily = 1.0\nhard = true\n[profiles.review]\nfamily = "pro"\nmax_tokens = 200000\n')
+    with pytest.raises(BudgetExceeded, match="hard"):
+        check(cfg, cfg.profiles["review"], choice, over_budget=True)
+
+
+def test_token_budget_used_when_prices_unknown():
+    cfg = config('[budget]\ndaily = 1.0\ndaily_tokens = 150000\n[models]\nallow = ["vendor-7-pro"]\n[profiles.review]\nfamily = "pro"\nmax_tokens = 100000\n')
+    choice = Choice(UNPRICED.id, "high", "selector", UNPRICED)
+    warnings = check(cfg, cfg.profiles["review"], choice, over_budget=False)
+    assert any("unknown" in w for w in warnings)
+    past_run({"input": 60000, "output": 0, "reasoning": 0}, None)
+    with pytest.raises(BudgetExceeded, match="tokens"):
+        check(cfg, cfg.profiles["review"], choice, over_budget=False)

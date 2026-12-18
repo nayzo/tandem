@@ -1,0 +1,155 @@
+"""Subcommands, registered in the CLI. Each handler imports its module lazily to keep startup fast."""
+
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+
+from tandem.cli import command
+
+
+def _delegate_configure(parser: argparse.ArgumentParser) -> None:
+    from tandem import delegate
+    delegate.configure(parser)
+
+
+@command("delegate", "run one delegation through OpenCode (prints RUN_DIR= then RESULT=)", _delegate_configure)
+def _delegate(args: argparse.Namespace) -> int:
+    from tandem import delegate
+    return delegate.handle(args)
+
+
+def _eco_configure(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("action", nargs="?", choices=("status", "on", "off", "auto"), default="status")
+    parser.add_argument("hours", nargs="?", type=float, help="with `on`: how long (default 5)")
+
+
+@command("eco", "economy mode: status, on [hours], off (until the 5-hour reset), auto", _eco_configure)
+def _eco(args: argparse.Namespace) -> int:
+    from tandem import eco
+    from tandem.config import load_config
+
+    settings = load_config(None).eco
+    if args.action == "on":
+        print(f"economy mode forced until {eco.when(eco.force(args.hours))}")
+    elif args.action == "off":
+        print(f"economy mode off until {eco.when(eco.suspend(settings))}")
+    elif args.action == "auto":
+        eco.auto()
+        print("economy mode automatic")
+    state = eco.state(settings)
+    if args.action == "status":
+        detail = f" ({state.why}) until {eco.when(state.until)}" if state.until else ""
+        print(f"economy mode {'on' if state.active else 'off'}: {state.source}{detail}")
+    return 0
+
+
+def _hook_configure(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("name", choices=("statusline", "session-start", "prompt-submit"))
+    parser.add_argument("rest", nargs=argparse.REMAINDER)
+
+
+@command("hook", "entry point of the Claude Code hooks installed by `tandem init --hooks`", _hook_configure)
+def _hook(args: argparse.Namespace) -> int:
+    from tandem.hooks import HOOKS
+    return HOOKS[args.name](args.rest)
+
+
+def _doctor_configure(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--probe", metavar="MODEL", help="also find which efforts MODEL accepts (a few tiny requests)")
+
+
+@command("doctor", "check OpenCode, the provider, the catalog and what each profile resolves to", _doctor_configure)
+def _doctor(args: argparse.Namespace) -> int:
+    from tandem import doctor
+    from tandem.config import load_config
+    return doctor.run(load_config(Path.cwd()), args.probe)
+
+
+def _models_configure(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("action", choices=("sync",))
+
+
+@command("models", "models sync: refresh the provider catalog now and list proposals", _models_configure)
+def _models(args: argparse.Namespace) -> int:
+    from tandem.catalog import ProviderAuthError, ProviderUnreachable, load_catalog
+    from tandem.config import load_config
+    from tandem.selection import proposals
+
+    config = load_config(None)
+    try:
+        catalog = load_catalog(config, refresh=True)
+    except ProviderAuthError as exc:
+        print(f"tandem: {exc}")
+        return 2
+    except ProviderUnreachable as exc:
+        print(f"tandem: {exc}")
+        return 3
+    print(f"{len(catalog.models)} chat models" + (" (refresh failed, cached copy)" if catalog.stale else ""))
+    for line in proposals(config, catalog):
+        print(f"  {line}")
+    return 0
+
+
+def _init_configure(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--preset", help="litellm, openrouter, openai, ollama or custom")
+    parser.add_argument("--base-url", help="provider URL without /v1")
+    parser.add_argument("--key-env", help="name of the environment variable holding the key ('' for none)")
+    parser.add_argument("--unreachable-hint", help="shown when the provider cannot be reached, e.g. 'Is your VPN on?'")
+    parser.add_argument("--review-family", help="model family for the review profile")
+    parser.add_argument("--language", default="en", help="language of the delegates' reports (default en)")
+    parser.add_argument("--hooks", action="store_true", help="also install the status line and economy hooks")
+    parser.add_argument("--force", action="store_true", help="rewrite an existing config")
+    parser.add_argument("--yes", action="store_true", help="non-interactive: take the flags and defaults")
+
+
+@command("init", "write your config from the provider's catalog and link the Claude skill", _init_configure)
+def _init(args: argparse.Namespace) -> int:
+    from tandem import install
+    return install.init(args.preset, args.base_url, args.key_env, args.language, args.hooks, args.force,
+                        interactive=not args.yes, review_family=args.review_family, hint=args.unreachable_hint)
+
+
+@command("uninstall", "remove the skill link and hooks that init installed (config and history are kept)", lambda p: None)
+def _uninstall(args: argparse.Namespace) -> int:
+    from tandem import install
+    return install.uninstall()
+
+
+def _runs_configure(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--today", action="store_true")
+    parser.add_argument("--last", type=int, default=20, help="how many (default 20, 0 for all)")
+
+
+@command("runs", "list past delegations", _runs_configure)
+def _runs(args: argparse.Namespace) -> int:
+    from tandem import reports
+    return reports.runs(args.today, args.last)
+
+
+def _cost_configure(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--month", action="store_true", help="this month instead of today")
+
+
+@command("cost", "estimated cost by model and profile (today, or --month)", _cost_configure)
+def _cost(args: argparse.Namespace) -> int:
+    from tandem import reports
+    return reports.cost(args.month)
+
+
+def _config_configure(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("action", choices=("show",))
+    parser.add_argument("--profiles", action="store_true", help="only the profiles, their task and resolved model")
+    parser.add_argument("--dir", type=Path, default=None, help="project whose overlay to apply (default: current directory)")
+
+
+@command("config", "config show [--profiles]: effective values and where each comes from", _config_configure)
+def _config(args: argparse.Namespace) -> int:
+    from tandem import reports
+    from tandem.config import ConfigError, load_config
+    try:
+        config = load_config((args.dir or Path.cwd()).resolve())
+    except ConfigError as exc:
+        print(f"tandem: {exc}")
+        return 2
+    return reports.config_show(config, args.profiles)

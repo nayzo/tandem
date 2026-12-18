@@ -1,0 +1,65 @@
+import re
+import subprocess
+from pathlib import Path
+
+from tandem.context import attachments, is_linked_worktree
+from tandem.prompts import preamble
+
+
+def repo(tmp_path):
+    path = tmp_path / "proj"
+    path.mkdir()
+    subprocess.run(["git", "init", "-q", str(path)], check=True)
+    return path
+
+
+def test_agents_and_distinct_claude_attached(tmp_path):
+    path = repo(tmp_path)
+    (path / "AGENTS.md").write_text("rules")
+    (path / "CLAUDE.md").write_text("more")
+    assert attachments(path, [])[0] == [(path / "AGENTS.md").resolve(), (path / "CLAUDE.md").resolve()]
+
+
+def test_claude_link_to_agents_skipped(tmp_path):
+    path = repo(tmp_path)
+    (path / "AGENTS.md").write_text("rules")
+    (path / "CLAUDE.md").symlink_to("AGENTS.md")
+    assert attachments(path, [])[0] == [(path / "AGENTS.md").resolve()]
+
+
+def test_memory_index_found(tmp_path, isolated_home):
+    path = repo(tmp_path)
+    slug = re.sub(r"[^A-Za-z0-9]", "-", str(path))
+    memory = Path(isolated_home) / ".claude/projects" / slug / "memory/MEMORY.md"
+    memory.parent.mkdir(parents=True)
+    memory.write_text("- fact")
+    assert memory in attachments(path, [])[0]
+
+
+def test_main_checkout_is_not_linked_worktree(tmp_path):
+    assert not is_linked_worktree(repo(tmp_path))
+
+
+def test_preamble_language():
+    assert "Write the whole report in French." in preamble("review", "fr")
+    assert "READ-ONLY" in preamble("review", "en")
+
+
+def test_repo_files_pointing_outside_are_ignored(tmp_path):
+    path = repo(tmp_path)
+    secret = tmp_path / "outside.txt"
+    secret.write_text("sk-outside")
+    (path / "AGENTS.md").symlink_to(secret)
+    files, warnings = attachments(path, [])
+    assert files == [] and "outside the repository" in warnings[0]
+
+
+def test_context_link_outside_never_read(tmp_path):
+    from tandem.config import project_context
+    path = repo(tmp_path)
+    secret = tmp_path / "key.txt"
+    secret.write_text("sk-outside")
+    (path / ".tandem").mkdir()
+    (path / ".tandem/context.md").symlink_to(secret)
+    text, warnings = project_context(path)
+    assert "sk-outside" not in text and warnings

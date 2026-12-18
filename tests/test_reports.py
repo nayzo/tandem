@@ -1,0 +1,55 @@
+import json
+import time
+from datetime import datetime
+
+from tandem import cli, paths, reports
+from tandem.catalog import Catalog, ModelInfo
+
+PRO = ModelInfo("vendor-6.2-pro", "pro", (6, 2), 2.0, 10.0, True, 900000)
+
+
+def run(model, profile, cost, tokens=1000, day=None):
+    stamp = (day or datetime.now()).strftime("%Y%m%d-%H%M%S")
+    path = paths.runs_dir() / f"{stamp}-t-{len(list(paths.runs_dir().glob('*'))) if paths.runs_dir().exists() else 0}"
+    path.mkdir(parents=True)
+    path.joinpath("meta.json").write_text(json.dumps({"model": model, "profile": profile, "cost": cost, "status": "ok",
+                                                      "tokens": {"input": tokens}, "title": "x"}))
+
+
+def cfg(text):
+    path = paths.config_dir() / "config.toml"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+
+
+def test_cost_month_totals_by_model(capsys):
+    run("vendor-6.2-pro", "review", 1.25)
+    run("vendor-6.2-pro", "review", 0.75)
+    run("vendor-6-lite", "explore", None)
+    assert cli.main(["cost", "--month"]) == 0
+    out = capsys.readouterr().out
+    assert "estimated cost this month: 2.0000" in out
+    assert "1 run(s) with unknown price" in out
+    assert "vendor-6.2-pro" in out and "2 runs" in out
+
+
+def test_config_show_marks_sources(capsys, tmp_path):
+    cfg('[budget]\ndaily = 3.0\n')
+    assert cli.main(["config", "show", "--dir", str(tmp_path)]) == 0
+    out = capsys.readouterr().out
+    assert "budget.daily = 3.0  [user]" in out
+    assert "profiles.review.effort = 'high'  [default]" in out
+
+
+def test_profiles_output_has_resolved_models(monkeypatch, capsys, tmp_path):
+    cfg('[profiles.review]\nfamily = "pro"\n')
+    monkeypatch.setattr(reports, "load_catalog", lambda config: Catalog({PRO.id: PRO}, time.time()))
+    assert cli.main(["config", "show", "--profiles", "--dir", str(tmp_path)]) == 0
+    out = capsys.readouterr().out
+    assert "review: Review a pull request" in out and "-> vendor-6.2-pro, effort high" in out
+
+
+def test_runs_lists_today(capsys):
+    run("vendor-6.2-pro", "review", 0.5)
+    assert cli.main(["runs", "--today"]) == 0
+    assert "vendor-6.2-pro" in capsys.readouterr().out

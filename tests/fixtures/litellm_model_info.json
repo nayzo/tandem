@@ -1,0 +1,8 @@
+{"data": [
+  {"model_name": "vendor-6-lite", "model_info": {"mode": "chat", "input_cost_per_token": 1e-07, "output_cost_per_token": 5e-07, "supports_reasoning": true, "max_input_tokens": 900000}},
+  {"model_name": "vendor-6.1-mid", "model_info": {"mode": "chat", "input_cost_per_token": 1e-06, "output_cost_per_token": 5e-06, "supports_reasoning": true, "max_input_tokens": 900000}},
+  {"model_name": "vendor-6.2-pro", "model_info": {"mode": "chat", "input_cost_per_token": 2e-06, "output_cost_per_token": 1e-05, "cache_read_input_token_cost": 2e-07, "supports_reasoning": true, "max_input_tokens": 900000}},
+  {"model_name": "vendor-6.3-ultra", "model_info": {"mode": "chat", "input_cost_per_token": 8e-06, "output_cost_per_token": 4e-05, "supports_reasoning": true, "max_input_tokens": 900000}},
+  {"model_name": "text-embedding-small", "model_info": {"mode": "embedding", "input_cost_per_token": 2e-08, "output_cost_per_token": 0}},
+  {"model_name": "speech-whisper", "model_info": {"mode": "audio_transcription"}}
+]}

@@ -1,0 +1,4 @@
+{"data": [
+  {"id": "vendor-6-lite"}, {"id": "vendor-6.1-mid"}, {"id": "vendor-6.2-pro"},
+  {"id": "vendor-6.3-ultra"}, {"id": "text-embedding-small"}, {"id": "speech-whisper"}, {"id": "all-proxy-models"}
+]}
