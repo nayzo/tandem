@@ -1,19 +1,13 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 124 76" width="248" height="152" role="img" aria-label="tandem logo: a tandem bicycle with two riders">
-  <title>tandem</title>
-  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
-    <!-- wheels -->
-    <circle cx="24" cy="56" r="16" stroke="#8B95A5" stroke-width="4"/>
-    <circle cx="100" cy="56" r="16" stroke="#8B95A5" stroke-width="4"/>
-    <!-- frame -->
-    <path d="M24 56 L44 34 L72 34 L88 30 L100 56 M24 56 L48 58 L76 58 L88 30 M48 58 L44 34 M76 58 L72 34"
-          stroke="#8B95A5" stroke-width="4"/>
-    <!-- handlebar -->
-    <path d="M88 30 L86 22 L93 21" stroke="#8B95A5" stroke-width="4"/>
-    <!-- back rider: the delegate, pedals -->
-    <path d="M44 34 L54 18 M53 20 L68 27 M44 34 L52 46 L48 58" stroke="#5B6CFF" stroke-width="4.5"/>
-    <circle cx="57" cy="11" r="6" fill="#5B6CFF"/>
-    <!-- front rider: Claude, steers -->
-    <path d="M72 34 L82 18 M81 20 L91 22 M72 34 L80 46 L76 58" stroke="#F08A3C" stroke-width="4.5"/>
-    <circle cx="85" cy="11" r="6" fill="#F08A3C"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="tandem">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1B1F3B"/><stop offset="1" stop-color="#0B0D1A"/></linearGradient>
+    <linearGradient id="g1" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#6E7BFF"/><stop offset="1" stop-color="#22D3EE"/></linearGradient>
+    <linearGradient id="g2" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#FFB547"/><stop offset="1" stop-color="#FF5C8A"/></linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="28" fill="url(#bg)"/>
+  <g fill="none" stroke-width="13" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M30 38 L56 64 L30 90" stroke="url(#g1)"/>
+    <path d="M62 38 L88 64 L62 90" stroke="url(#g2)"/>
   </g>
+  <path d="M96 90 H106" stroke="#fff" stroke-opacity=".8" stroke-width="8" stroke-linecap="round"/>
 </svg>
