@@ -134,3 +134,30 @@ def test_doctor_reports_memory(offline, capsys, tmp_path, isolated_home):
     doctor.run(cfg(), None, project)
     out = capsys.readouterr().out
     assert "== Memory" in out and "1 lines" in out and "gone.md" in out
+
+
+def _plugin_installed(home):
+    from pathlib import Path
+    data = Path(home) / ".claude/plugins/installed_plugins.json"
+    data.parent.mkdir(parents=True, exist_ok=True)
+    data.write_text(json.dumps({"version": 2, "plugins": {"tandem@tandem": [{"scope": "user"}]}}))
+
+
+def test_doctor_warns_plugin_and_init_install(offline, capsys, isolated_home):
+    from pathlib import Path
+    from tandem import install
+    _plugin_installed(isolated_home)
+    link = Path(isolated_home) / ".claude/skills/tandem"
+    link.parent.mkdir(parents=True)
+    link.symlink_to(install.skill_source())
+    install._save_record({"skill_link": str(link)})
+    assert doctor.run(cfg()) == 1
+    out = capsys.readouterr().out
+    assert "== Install" in out and "installed twice" in out and "tandem uninstall" in out
+
+
+def test_doctor_quiet_with_plugin_only(offline, capsys, isolated_home):
+    _plugin_installed(isolated_home)
+    doctor.run(cfg())
+    out = capsys.readouterr().out
+    assert "Claude Code plugin" in out and "installed twice" not in out

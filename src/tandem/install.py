@@ -230,6 +230,33 @@ def refresh_statusline(root: Path) -> bool:
     return True
 
 
+def plugin_installed() -> bool:
+    """Running as the plugin, or the plugin is installed in Claude Code."""
+    if plugin_root() is not None:
+        return True
+    try:
+        data = json.loads((claude_dir() / "plugins" / "installed_plugins.json").read_text())
+    except (OSError, ValueError):
+        return False
+    plugins = data.get("plugins") if isinstance(data, dict) else None
+    return isinstance(plugins, dict) and any(str(k).startswith("tandem@") for k in plugins)
+
+
+def init_leftovers() -> list[str]:
+    """What `tandem init` installed that the plugin now provides: the skill link and the two hooks."""
+    record = _record()
+    found = []
+    link = record.get("skill_link")
+    if link and Path(link).is_symlink() and _is_tandem_skill(Path(link)):
+        found.append(f"skill link {link}")
+    _, settings, _ = _load_settings()
+    hooks = (settings or {}).get("hooks") if isinstance((settings or {}).get("hooks"), dict) else {}
+    for added in (record.get("hooks") or {}).get("added", []):
+        if any(h.get("command") == added["command"] for e in hooks.get(added["event"], []) for h in e.get("hooks", [])):
+            found.append(f"{added['event']} hook")
+    return found
+
+
 def install_hooks(record: dict, statusline: bool = True) -> list[str]:
     """The status line (unless statusline=False) and the two economy hooks; never in plugin mode (the plugin has them)."""
     settings_file, settings, messages = _load_settings()

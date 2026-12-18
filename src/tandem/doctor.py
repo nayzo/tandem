@@ -90,8 +90,20 @@ def memory_check(config: Config, project_dir: Path | None) -> None:
         print(f"  WARNING {warning}")
 
 
+def install_check() -> int:
+    from tandem import install
+    _section("Install")
+    plugin = install.plugin_installed()
+    print("  Claude Code plugin" if plugin else "  Python package (skill and hooks from `tandem init`)")
+    leftovers = install.init_leftovers() if plugin else []
+    if leftovers:
+        print(f"  WARNING installed twice: the plugin and `tandem init` ({', '.join(leftovers)}). "
+              "Run `tandem uninstall` (outside the plugin) then `/tandem:setup` for the status line")
+    return 1 if leftovers else 0
+
+
 def run(config: Config, probe_model: str | None = None, project_dir: Path | None = None) -> int:
-    problems = 0
+    problems = install_check()
     memory_check(config, project_dir)
     if any(p.runner == "codex" for p in config.profiles.values()):
         problems += codex_check(config)
