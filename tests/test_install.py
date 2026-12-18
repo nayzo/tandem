@@ -169,3 +169,89 @@ def test_uninstall_removes_link_to_legacy_skill_path(isolated_home, tmp_path):
     install._save_record({"skill_link": str(link)})
     install.uninstall()
     assert not link.exists() and not link.is_symlink()
+
+
+@pytest.fixture
+def plugin(monkeypatch, tmp_path):
+    root = tmp_path / "plugins cache" / "tandem" / "0.3.0"
+    (root / "bin").mkdir(parents=True)
+    (root / "bin" / "tandem").write_text("#!/bin/sh\n")
+    monkeypatch.setenv("TANDEM_PLUGIN_ROOT", str(root))
+    return root
+
+
+def settings_data(home):
+    return json.loads((Path(home) / ".claude/settings.json").read_text())
+
+
+def test_plugin_root_from_env(plugin):
+    assert install.plugin_root() == plugin
+
+
+def test_no_plugin_root_without_env(monkeypatch):
+    monkeypatch.delenv("TANDEM_PLUGIN_ROOT", raising=False)
+    monkeypatch.delenv("CLAUDE_PLUGIN_ROOT", raising=False)
+    assert install.plugin_root() is None
+
+
+def test_plugin_mode_init_links_no_skill_and_adds_no_hook(provider, isolated_home, plugin, capsys):
+    assert run_init("--hooks") == 0
+    assert not (Path(isolated_home) / ".claude/skills/tandem").exists()
+    data = settings_data(isolated_home)
+    assert "hooks" not in data or not data["hooks"]
+    assert "'" + str(plugin / "bin/tandem") + "' hook statusline" in data["statusLine"]["command"]
+    assert "plugin" in capsys.readouterr().out
+
+
+def test_init_statusline_only(provider, isolated_home):
+    assert run_init("--statusline") == 0
+    data = settings_data(isolated_home)
+    assert install.TAG in data["statusLine"]["command"] and not data.get("hooks")
+
+
+def write_settings(home, data):
+    path = Path(home) / ".claude/settings.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data) if isinstance(data, dict) else data)
+    return path
+
+
+def test_refresh_rewrites_old_plugin_path_keeps_wrap(isolated_home, plugin):
+    old = "'/x/plugins cache/tandem/0.2.9/bin/tandem' hook statusline --wrap 'python3 /h/mine.py'"
+    path = write_settings(isolated_home, {"statusLine": {"type": "command", "command": old, "refreshInterval": 15}})
+    assert install.refresh_statusline(plugin) is True
+    line = settings_data(isolated_home)["statusLine"]
+    assert line["command"] == f"'{plugin}/bin/tandem' hook statusline --wrap 'python3 /h/mine.py'"
+    assert line["refreshInterval"] == 15
+    assert list(path.parent.glob("settings.json.bak.*"))
+    assert install.refresh_statusline(plugin) is False
+
+
+def test_refresh_leaves_foreign_statusline(isolated_home, plugin):
+    write_settings(isolated_home, {"statusLine": {"type": "command", "command": "python3 mine.py"}})
+    assert install.refresh_statusline(plugin) is False
+    assert settings_data(isolated_home)["statusLine"]["command"] == "python3 mine.py"
+
+
+def test_refresh_leaves_package_statusline(isolated_home, plugin):
+    command = "/usr/bin/python3 -m tandem hook statusline"
+    write_settings(isolated_home, {"statusLine": {"type": "command", "command": command}})
+    assert install.refresh_statusline(plugin) is False
+
+
+def test_refresh_ignores_invalid_settings(isolated_home, plugin):
+    path = write_settings(isolated_home, "{")
+    assert install.refresh_statusline(plugin) is False
+    assert path.read_text() == "{"
+
+
+def test_session_start_refreshes_in_plugin_mode(isolated_home, plugin, monkeypatch, capsys):
+    import io
+    from tandem import hooks
+    old = "'/old/bin/tandem' hook statusline"
+    write_settings(isolated_home, {"statusLine": {"type": "command", "command": old}})
+    monkeypatch.setattr("sys.stdin", io.StringIO("{}"))
+    assert hooks.session_start() == 0
+    lines = capsys.readouterr().out.strip().splitlines()
+    assert len(lines) == 1 and json.loads(lines[0])["systemMessage"]
+    assert str(plugin) in settings_data(isolated_home)["statusLine"]["command"]

@@ -8,6 +8,8 @@ recorded in `<state dir>/installed.json`, so uninstall removes exactly that and 
 from __future__ import annotations
 
 import json
+import re
+import os
 import shlex
 import shutil
 import sys
@@ -30,6 +32,12 @@ PRESET_DEFAULTS = {
 }
 PROFILE_ORDER = ("explore", "code", "review", "critical")
 TAG = "tandem hook"
+_TANDEM_COMMAND = re.compile(r"(tandem|bin/tandem')\s+hook\s")
+
+
+def is_tandem(command: str) -> bool:
+    """A settings command installed by tandem, the plugin's quoted path included."""
+    return bool(_TANDEM_COMMAND.search(command))
 
 
 def claude_dir() -> Path:
@@ -49,8 +57,19 @@ def _is_tandem_skill(target: Path) -> bool:
     return resolved == skill_source().resolve() or any(resolved.as_posix().endswith("/" + d) for d in LEGACY_SKILL_DIRS)
 
 
+def plugin_root() -> Path | None:
+    """The plugin folder when tandem runs as the Claude Code plugin (set by bin/tandem or by Claude Code)."""
+    for name in ("TANDEM_PLUGIN_ROOT", "CLAUDE_PLUGIN_ROOT"):
+        value = os.environ.get(name)
+        if value and (Path(value) / "bin" / "tandem").is_file():
+            return Path(value)
+    return None
+
+
 def hook_command(name: str, wrap: str | None = None) -> str:
-    command = f"{shlex.quote(sys.executable)} -m tandem hook {name}"
+    root = plugin_root()
+    program = f"{shlex.quote(str(root / 'bin' / 'tandem'))}" if root else f"{shlex.quote(sys.executable)} -m tandem"
+    command = f"{program} hook {name}"
     return command + (f" --wrap {shlex.quote(wrap)}" if wrap else "")
 
 
@@ -139,39 +158,96 @@ def link_skill(record: dict) -> str:
     return f"skill linked: {target} -> {source}"
 
 
-def install_hooks(record: dict) -> list[str]:
+def _load_settings() -> tuple[Path, dict | None, list[str]]:
     settings_file = claude_dir() / "settings.json"
     try:
-        settings = json.loads(settings_file.read_text())
+        return settings_file, json.loads(settings_file.read_text()), []
     except FileNotFoundError:
-        settings = {}
+        return settings_file, {}, []
     except json.JSONDecodeError:
-        return [f"skipped the hooks: {settings_file} is not valid JSON"]
-    if settings_file.exists():
-        backup = settings_file.with_name(f"settings.json.bak.{time.strftime('%Y%m%d-%H%M%S')}")
-        shutil.copy2(settings_file, backup)
-        messages = [f"backup: {backup}"]
-    else:
-        messages = []
+        return settings_file, None, [f"skipped: {settings_file} is not valid JSON"]
+
+
+def _backup(settings_file: Path) -> list[str]:
+    if not settings_file.exists():
+        return []
+    backup = settings_file.with_name(f"settings.json.bak.{time.strftime('%Y%m%d-%H%M%S')}")
+    shutil.copy2(settings_file, backup)
+    return [f"backup: {backup}"]
+
+
+def _write_settings(settings_file: Path, settings: dict) -> None:
+    settings_file.parent.mkdir(parents=True, exist_ok=True)
+    settings_file.write_text(json.dumps(settings, indent=2) + "\n")
+
+
+def _set_statusline(settings: dict, record: dict) -> list[str]:
     changes = record.setdefault("hooks", {"statusline": None, "added": []})
-
     status = settings.get("statusLine") or {}
-    if TAG not in str(status.get("command", "")):
-        user_command = status.get("command") if status.get("type") == "command" else None
-        changes["statusline"] = {"previous": status or None}
-        settings["statusLine"] = {"type": "command", "command": hook_command("statusline", user_command)}
-        messages.append("status line installed" + (" (your own line is kept above it)" if user_command else ""))
+    if is_tandem(str(status.get("command", ""))):
+        return []
+    user_command = status.get("command") if status.get("type") == "command" else None
+    changes["statusline"] = {"previous": status or None}
+    line = {"type": "command", "command": hook_command("statusline", user_command)}
+    if isinstance(status.get("refreshInterval"), int):
+        line["refreshInterval"] = status["refreshInterval"]
+    settings["statusLine"] = line
+    return ["status line installed" + (" (your own line is kept above it)" if user_command else "")]
 
+
+def install_statusline(record: dict) -> list[str]:
+    settings_file, settings, messages = _load_settings()
+    if settings is None:
+        return messages
+    messages = _backup(settings_file)
+    messages += _set_statusline(settings, record)
+    _write_settings(settings_file, settings)
+    return messages
+
+
+def refresh_statusline(root: Path) -> bool:
+    """Point tandem's status line at this plugin version: the plugin folder changes with every update."""
+    settings_file, settings, _ = _load_settings()
+    if not settings:
+        return False
+    status = settings.get("statusLine") or {}
+    command = str(status.get("command", ""))
+    if not is_tandem(command):
+        return False
+    try:
+        first = shlex.split(command)[0]
+    except (ValueError, IndexError):
+        return False
+    current = str(root / "bin" / "tandem")
+    if not first.endswith("/bin/tandem") or first == current:
+        return False
+    head = command.split(" hook ", 1)
+    if len(head) != 2:
+        return False
+    _backup(settings_file)
+    status["command"] = f"{shlex.quote(current)} hook {head[1]}"
+    _write_settings(settings_file, settings)
+    return True
+
+
+def install_hooks(record: dict, statusline: bool = True) -> list[str]:
+    """The status line (unless statusline=False) and the two economy hooks; never in plugin mode (the plugin has them)."""
+    settings_file, settings, messages = _load_settings()
+    if settings is None:
+        return messages
+    messages = _backup(settings_file)
+    changes = record.setdefault("hooks", {"statusline": None, "added": []})
+    if statusline:
+        messages += _set_statusline(settings, record)
     hooks = settings.setdefault("hooks", {})
     for event, name in (("SessionStart", "session-start"), ("UserPromptSubmit", "prompt-submit")):
         entries = hooks.setdefault(event, [])
         command = hook_command(name)
-        if not any(TAG in h.get("command", "") for e in entries for h in e.get("hooks", [])):
+        if not any(is_tandem(h.get("command", "")) for e in entries for h in e.get("hooks", [])):
             entries.append({"hooks": [{"type": "command", "command": command}]})
             changes["added"].append({"event": event, "command": command})
             messages.append(f"{event} hook installed")
-    settings_file.parent.mkdir(parents=True, exist_ok=True)
-    settings_file.write_text(json.dumps(settings, indent=2) + "\n")
+    _write_settings(settings_file, settings)
     return messages
 
 
@@ -228,7 +304,8 @@ def _codex_setup(profiles: dict[str, dict], interactive: bool, provider_less: bo
 
 def init(preset: str | None, base_url: str | None, key_env: str | None, language: str, hooks: bool,
          force: bool, interactive: bool, review_family: str | None = None, hint: str | None = None,
-         codex_profiles: str | None = None, codex_auth: str | None = None, codex_model: str | None = None) -> int:
+         codex_profiles: str | None = None, codex_auth: str | None = None, codex_model: str | None = None,
+         statusline: bool = False) -> int:
     record = _record()
     config_file = user_config_file()
     if config_file.exists() and not force:
@@ -286,10 +363,19 @@ def init(preset: str | None, base_url: str | None, key_env: str | None, language
             print(f"  {name}: {', '.join(f'{k} {v}' for k, v in values.items())}")
         for note in notes:
             print(f"  note: {note}")
-    print(link_skill(record))
-    if hooks:
-        for message in install_hooks(record):
-            print(message)
+    if plugin_root() is not None:
+        print("plugin mode: the skill and the hooks come from the Claude Code plugin")
+        if hooks or statusline:
+            for message in install_statusline(record):
+                print(message)
+    else:
+        print(link_skill(record))
+        if hooks:
+            for message in install_hooks(record):
+                print(message)
+        elif statusline:
+            for message in install_statusline(record):
+                print(message)
     _save_record(record)
     print("next: `tandem doctor`, then ask Claude to delegate something")
     return 0
@@ -308,7 +394,7 @@ def uninstall() -> int:
     settings_file = claude_dir() / "settings.json"
     if changes and settings_file.exists():
         settings = json.loads(settings_file.read_text())
-        if changes.get("statusline") is not None and TAG in str((settings.get("statusLine") or {}).get("command", "")):
+        if changes.get("statusline") is not None and is_tandem(str((settings.get("statusLine") or {}).get("command", ""))):
             previous = changes["statusline"].get("previous")
             if previous:
                 settings["statusLine"] = previous

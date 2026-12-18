@@ -10,6 +10,8 @@ while [ -L "$self" ]; do
     esac
 done
 root=$(cd "$(dirname "$self")/.." && pwd -P)
+# tandem runs as the Claude Code plugin: the plugin provides the skill and hooks, init only sets the status line.
+[ -f "$root/.claude-plugin/plugin.json" ] && export TANDEM_PLUGIN_ROOT="$root"
 
 for py in ${TANDEM_PYTHON:-python3.13 python3.12 python3.11 python3}; do
     if command -v "$py" >/dev/null 2>&1 &&

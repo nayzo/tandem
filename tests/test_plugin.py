@@ -88,3 +88,11 @@ def test_commands_never_interactive():
         for line in text.splitlines():
             if "tandem init" in line:
                 assert "--yes" in line, f"{path.name}: {line}"
+
+
+def test_wrapper_announces_plugin_root(tmp_path):
+    fake = tmp_path / "py"
+    fake.write_text('#!/bin/sh\nif [ "$1" = "-c" ]; then echo True; else echo "root=$TANDEM_PLUGIN_ROOT"; fi\n')
+    fake.chmod(0o755)
+    out = run([str(WRAPPER), "--version"], env={"TANDEM_PYTHON": str(fake)})
+    assert out.stdout.strip() == f"root={ROOT}"

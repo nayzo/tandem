@@ -100,6 +100,7 @@ def _init_configure(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--review-family", help="model family for the review profile")
     parser.add_argument("--language", default="en", help="language of the delegates' reports (default en)")
     parser.add_argument("--hooks", action="store_true", help="also install the status line and economy hooks")
+    parser.add_argument("--statusline", action="store_true", help="install only the status line (what the plugin cannot)")
     parser.add_argument("--force", action="store_true", help="rewrite an existing config")
     parser.add_argument("--yes", action="store_true", help="non-interactive: take the flags and defaults")
     parser.add_argument("--codex-profiles", help="profiles to run with Codex: comma list or all")
@@ -112,7 +113,7 @@ def _init(args: argparse.Namespace) -> int:
     from tandem import install
     return install.init(args.preset, args.base_url, args.key_env, args.language, args.hooks, args.force,
                         interactive=not args.yes, review_family=args.review_family, hint=args.unreachable_hint,
-                        codex_profiles=args.codex_profiles, codex_auth=args.codex_auth, codex_model=args.codex_model)
+                        codex_profiles=args.codex_profiles, codex_auth=args.codex_auth, codex_model=args.codex_model, statusline=args.statusline)
 
 
 @command("uninstall", "remove the skill link and hooks that init installed (config and history are kept)", lambda p: None)

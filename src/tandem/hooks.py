@@ -146,6 +146,10 @@ def statusline(argv: list[str]) -> int:
 def session_start() -> int:
     try:
         sys.stdin.read()
+        from tandem import install
+        root = install.plugin_root()
+        if root is not None:
+            install.refresh_statusline(root)
         state = eco.state(load_config(None).eco)
         if state.active:
             message = f"tandem: economy mode on ({state.why}) until {eco.when(state.until)}: Claude delegates as much as it can."
