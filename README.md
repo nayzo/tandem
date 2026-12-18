@@ -1,4 +1,6 @@
-# tandem
+<p align="center"><img src="docs/assets/logo.svg" alt="tandem: a tandem bicycle, Claude steering in front, another model pedaling behind" width="220"></p>
+
+<h1 align="center">tandem</h1>
 
 Claude Code orchestrates, other models do bounded work through [OpenCode](https://opencode.ai), within budgets you set.
 
