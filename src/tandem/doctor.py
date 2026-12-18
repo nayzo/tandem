@@ -97,6 +97,16 @@ def run(config: Config, probe_model: str | None = None) -> int:
         print(f"  WARNING {opencode_user_config()} sets {key}: it is merged into tandem's runs, remove it")
     problems += len(overrides)
 
+    if all(is_subscription(config, p) for p in config.profiles.values()):
+        _section("Profiles")
+        print("  no API provider needed: every profile runs Codex on your ChatGPT subscription")
+        for name, profile in config.profiles.items():
+            print(f"  {name:<9} {profile.model}, effort {profile.effort}, by subscription (Codex, ChatGPT login)")
+        for warning in config.warnings:
+            print(f"  note: {warning}")
+        print(f"\n{'OK' if not problems else f'{problems} problem(s)'}")
+        return 0 if not problems else 1
+
     _section("Provider")
     print(f"  preset {config.provider.preset}, base_url {config.provider.base_url or '(not set: run `tandem init`)'}")
     if config.provider.key_env:

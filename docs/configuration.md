@@ -29,6 +29,21 @@ flowchart BT
 `tandem config show` prints every effective value with its source; `tandem config show --profiles` prints the
 profiles with the model and effort each resolves to.
 
+## Changing it
+
+Edit the file, or let tandem write it for you: comments and layout are kept, and a change that would make the config
+invalid is refused and never written.
+
+```bash
+tandem configure                                  # interactive: pick a profile, a setting, a value among the valid ones
+tandem config set profiles.code.runner codex      # one setting; values are TOML literals or plain text
+tandem config set models.efforts '["low", "medium", "high"]'
+tandem config unset profiles.code.runner
+```
+
+`tandem init` detects OpenCode and Codex (version, ChatGPT login, whether Codex's sandbox starts) and asks which
+profiles should run with Codex; `--codex-profiles`, `--codex-auth` and `--codex-model` do the same without questions.
+
 ## Keys
 
 ### Top level

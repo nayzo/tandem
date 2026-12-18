@@ -18,6 +18,7 @@ from pathlib import Path
 from tandem import paths
 from tandem.catalog import Catalog, ProviderAuthError, ProviderUnreachable, fetch_catalog
 from tandem.config import PRESETS, Provider, load_config, user_config_file
+from tandem.detect import describe_lines, detect
 
 PRESET_DEFAULTS = {
     "litellm": ("", "LITELLM_API_KEY"),
@@ -25,6 +26,7 @@ PRESET_DEFAULTS = {
     "openai": ("https://api.openai.com", "OPENAI_API_KEY"),
     "ollama": ("http://localhost:11434", ""),
     "custom": ("", ""),
+    "none": ("", ""),  # no API provider: Codex with a ChatGPT subscription only
 }
 PROFILE_ORDER = ("explore", "code", "review", "critical")
 TAG = "tandem hook"
@@ -75,7 +77,7 @@ def propose_profiles(catalog: Catalog, review_family: str | None = None) -> tupl
     return {name: {"family": family} for name, family in chosen.items()}, notes
 
 
-def config_text(provider: Provider, profiles: dict[str, dict], language: str) -> str:
+def config_text(provider: Provider, profiles: dict[str, dict], language: str, codex_auth: str | None = None) -> str:
     lines = [
         "# tandem configuration. Every key: docs/configuration.md. Secrets stay in the environment or in .env next",
         "# to this file, never here.",
@@ -90,6 +92,8 @@ def config_text(provider: Provider, profiles: dict[str, dict], language: str) ->
         lines.append(f'unreachable_hint = "{provider.unreachable_hint}"')
     lines += ["", "[budget]", "# daily = 5.0          # estimated cost per day, in the provider's currency",
               "# daily_tokens = 2000000", "hard = false", ""]
+    if codex_auth:
+        lines += ["[runners.codex]", f'auth = "{codex_auth}"', ""]
     for name in PROFILE_ORDER:
         values = profiles.get(name, {})
         lines.append(f"[profiles.{name}]")
@@ -167,8 +171,53 @@ def _ask(question: str, default: str = "") -> str:
     return answer or default
 
 
+def _codex_setup(profiles: dict[str, dict], interactive: bool, provider_less: bool, codex_profiles: str | None,
+                 codex_auth: str | None, codex_model: str | None) -> str | None:
+    """Ask (or take from flags) which profiles run with Codex and how it authenticates; edits `profiles` in place.
+
+    Returns the Codex auth to write, or None when no profile uses Codex. Raises ValueError on an impossible choice.
+    """
+    env = detect(load_config(None))
+    for line in describe_lines(env):
+        print(line)
+    if env.codex is None and not provider_less:
+        return None
+    default = "all" if provider_less or env.opencode is None else ""
+    if interactive:
+        codex_profiles = _ask("profiles to run with Codex (comma list, all, or empty for none)", codex_profiles or default)
+    chosen = PROFILE_ORDER if (codex_profiles or default) == "all" else tuple(
+        n.strip() for n in (codex_profiles if codex_profiles is not None else default).split(",") if n.strip())
+    unknown = [n for n in chosen if n not in PROFILE_ORDER]
+    if unknown:
+        raise ValueError(f"unknown profile(s) for Codex: {', '.join(unknown)}")
+    if not chosen:
+        return None
+    if provider_less:
+        codex_auth = "chatgpt"
+    elif interactive:
+        codex_auth = _ask("Codex auth: api (your provider) or chatgpt (your subscription)", codex_auth or "api")
+    codex_auth = codex_auth or "api"
+    if codex_auth not in ("api", "chatgpt"):
+        raise ValueError("--codex-auth must be api or chatgpt")
+    if codex_auth == "chatgpt":
+        if interactive and not codex_model:
+            codex_model = _ask("model id for the Codex profiles (one your ChatGPT plan offers)", "")
+        if not codex_model:
+            raise ValueError("a ChatGPT subscription has no catalog: give the model with --codex-model")
+    for name in chosen:
+        values = profiles.setdefault(name, {})
+        values["runner"] = "codex"
+        if codex_auth == "chatgpt":
+            values.pop("family", None)
+            values["model"] = codex_model
+    if env.codex is not None and env.codex_sandbox is False:
+        print("note: Codex's sandbox does not start here, see docs/security.md before using those profiles")
+    return codex_auth
+
+
 def init(preset: str | None, base_url: str | None, key_env: str | None, language: str, hooks: bool,
-         force: bool, interactive: bool, review_family: str | None = None, hint: str | None = None) -> int:
+         force: bool, interactive: bool, review_family: str | None = None, hint: str | None = None,
+         codex_profiles: str | None = None, codex_auth: str | None = None, codex_model: str | None = None) -> int:
     record = _record()
     config_file = user_config_file()
     if config_file.exists() and not force:
@@ -179,38 +228,48 @@ def init(preset: str | None, base_url: str | None, key_env: str | None, language
         if preset not in PRESETS:
             print(f"tandem: unknown preset {preset!r}", file=sys.stderr)
             return 2
-        default_url, default_key = PRESET_DEFAULTS[preset]
-        if interactive:
-            base_url = _ask("provider base URL (without /v1)", base_url or default_url)
-            key_env = _ask("environment variable holding the key (empty for none)", key_env if key_env is not None else default_key)
-            hint = _ask("hint shown when the provider is unreachable (optional)", hint or "") or None
-        base_url = (base_url or default_url).rstrip("/").removesuffix("/v1")
-        key_env = default_key if key_env is None else key_env
-        if not base_url:
-            print("tandem: --base-url is required for this preset", file=sys.stderr)
-            return 2
-        provider = Provider(preset, base_url, key_env or None, hint)
-        key = None
-        if key_env:
-            import os
-            from tandem.config import load_env_file
-            load_env_file()
-            key = os.environ.get(key_env)
-            if not key:
-                print(f"tandem: set {key_env} in your environment or in {paths.config_dir() / '.env'} first", file=sys.stderr)
+        provider_less = preset == "none"
+        if provider_less:
+            provider = Provider("none", "", None, None)
+            profiles, notes = {name: {} for name in PROFILE_ORDER}, []
+        else:
+            default_url, default_key = PRESET_DEFAULTS[preset]
+            if interactive:
+                base_url = _ask("provider base URL (without /v1)", base_url or default_url)
+                key_env = _ask("environment variable holding the key (empty for none)", key_env if key_env is not None else default_key)
+                hint = _ask("hint shown when the provider is unreachable (optional)", hint or "") or None
+            base_url = (base_url or default_url).rstrip("/").removesuffix("/v1")
+            key_env = default_key if key_env is None else key_env
+            if not base_url:
+                print("tandem: --base-url is required for this preset", file=sys.stderr)
                 return 2
+            provider = Provider(preset, base_url, key_env or None, hint)
+            key = None
+            if key_env:
+                import os
+                from tandem.config import load_env_file
+                load_env_file()
+                key = os.environ.get(key_env)
+                if not key:
+                    print(f"tandem: set {key_env} in your environment or in {paths.config_dir() / '.env'} first", file=sys.stderr)
+                    return 2
+            try:
+                catalog = fetch_catalog(provider, load_config(None).family_pattern, key)
+            except (ProviderUnreachable, ProviderAuthError) as exc:
+                print(f"tandem: {exc}", file=sys.stderr)
+                return 3 if isinstance(exc, ProviderUnreachable) else 2
+            families = rank_families(catalog)
+            if interactive and families:
+                print("model families, cheapest first: " + ", ".join(families))
+                review_family = _ask("family for the review profile", families[-2] if len(families) >= 3 else families[-1])
+            profiles, notes = propose_profiles(catalog, review_family)
         try:
-            catalog = fetch_catalog(provider, load_config(None).family_pattern, key)
-        except (ProviderUnreachable, ProviderAuthError) as exc:
+            codex = _codex_setup(profiles, interactive, provider_less, codex_profiles, codex_auth, codex_model)
+        except ValueError as exc:
             print(f"tandem: {exc}", file=sys.stderr)
-            return 3 if isinstance(exc, ProviderUnreachable) else 2
-        families = rank_families(catalog)
-        if interactive and families:
-            print("model families, cheapest first: " + ", ".join(families))
-            review_family = _ask("family for the review profile", families[-2] if len(families) >= 3 else families[-1])
-        profiles, notes = propose_profiles(catalog, review_family)
+            return 2
         config_file.parent.mkdir(parents=True, exist_ok=True)
-        config_file.write_text(config_text(provider, profiles, language))
+        config_file.write_text(config_text(provider, profiles, language, codex))
         print(f"config written: {config_file}")
         for name, values in profiles.items():
             print(f"  {name}: {', '.join(f'{k} {v}' for k, v in values.items())}")

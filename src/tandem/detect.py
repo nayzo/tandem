@@ -42,3 +42,13 @@ def detect(config) -> Environment:
     logged = _run([binary, "login", "status"])[0] == 0
     code, detail = _run([binary, "sandbox", "--", "true"])
     return Environment(opencode_version(), version or "?", logged, code == 0, "" if code == 0 else detail[:160])
+
+
+def describe_lines(env: Environment) -> list[str]:
+    lines = [f"OpenCode: {env.opencode or 'not installed'}"]
+    if env.codex is None:
+        lines.append("Codex: not installed")
+    else:
+        lines.append(f"Codex: {env.codex}, ChatGPT login {'yes' if env.codex_logged_in else 'no'}, "
+                     f"sandbox {'ok' if env.codex_sandbox else 'NOT working (see docs/security.md)'}")
+    return lines

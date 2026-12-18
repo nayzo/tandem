@@ -46,7 +46,9 @@ OpenRouter ids look like `acme/acme-4.1-fast`; the default `family_pattern` igno
 
 ## Codex with a ChatGPT subscription
 
-No API key and no provider needed: install Codex CLI, run `codex login`, then in your config:
+No API key and no provider needed: install Codex CLI, run `codex login`, then
+`tandem init --preset none --codex-auth chatgpt --codex-model <a model of your plan>` (or `tandem init` and answer
+`none`). By hand, the config looks like:
 
 ```toml
 [runners.codex]

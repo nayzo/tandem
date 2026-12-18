@@ -93,7 +93,7 @@ def _models(args: argparse.Namespace) -> int:
 
 
 def _init_configure(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--preset", help="litellm, openrouter, openai, ollama or custom")
+    parser.add_argument("--preset", help="litellm, openrouter, openai, ollama, custom, or none (Codex with ChatGPT only)")
     parser.add_argument("--base-url", help="provider URL without /v1")
     parser.add_argument("--key-env", help="name of the environment variable holding the key ('' for none)")
     parser.add_argument("--unreachable-hint", help="shown when the provider cannot be reached, e.g. 'Is your VPN on?'")
@@ -102,13 +102,17 @@ def _init_configure(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--hooks", action="store_true", help="also install the status line and economy hooks")
     parser.add_argument("--force", action="store_true", help="rewrite an existing config")
     parser.add_argument("--yes", action="store_true", help="non-interactive: take the flags and defaults")
+    parser.add_argument("--codex-profiles", help="profiles to run with Codex: comma list or all")
+    parser.add_argument("--codex-auth", choices=("api", "chatgpt"), help="Codex through your provider or your ChatGPT subscription")
+    parser.add_argument("--codex-model", help="model of the Codex profiles (required with chatgpt)")
 
 
 @command("init", "write your config from the provider's catalog and link the Claude skill", _init_configure)
 def _init(args: argparse.Namespace) -> int:
     from tandem import install
     return install.init(args.preset, args.base_url, args.key_env, args.language, args.hooks, args.force,
-                        interactive=not args.yes, review_family=args.review_family, hint=args.unreachable_hint)
+                        interactive=not args.yes, review_family=args.review_family, hint=args.unreachable_hint,
+                        codex_profiles=args.codex_profiles, codex_auth=args.codex_auth, codex_model=args.codex_model)
 
 
 @command("uninstall", "remove the skill link and hooks that init installed (config and history are kept)", lambda p: None)

@@ -11,7 +11,7 @@ import tomllib
 from typing import Any
 
 from tandem.config import EFFORT_ORDER, RUNNERS, ConfigError, load_config, user_config_file
-from tandem.detect import Environment, detect
+from tandem.detect import Environment, describe_lines, detect
 
 UNSET = object()
 TOP = {"report_language", "max_parallel", "catalog_ttl_hours", "family_pattern"}
@@ -136,19 +136,9 @@ def _choose(question: str, choices: list[str], current: str | None) -> str:
     return input(f"{question}{shown}{default}: ").strip()
 
 
-def describe(env: Environment) -> list[str]:
-    lines = [f"OpenCode: {env.opencode or 'not installed'}"]
-    if env.codex is None:
-        lines.append("Codex: not installed")
-    else:
-        lines.append(f"Codex: {env.codex}, ChatGPT login {'yes' if env.codex_logged_in else 'no'}, "
-                     f"sandbox {'ok' if env.codex_sandbox else 'NOT working (see docs/security.md)'}")
-    return lines
-
-
 def interactive() -> int:
     config = load_config(None)
-    for line in describe(detect(config)):
+    for line in describe_lines(detect(config)):
         print(line)
     while True:
         config = load_config(None)

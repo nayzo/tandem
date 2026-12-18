@@ -67,7 +67,7 @@ Requirements: Python 3.11+, macOS or Linux, Claude Code, and at least one runner
 ```bash
 uv tool install git+https://github.com/nayzo/tandem     # or: pipx install git+https://github.com/nayzo/tandem
 echo 'MY_PROVIDER_KEY=...' >> ~/.config/tandem/.env      # or export it in your shell
-tandem init                                              # asks for the provider, writes ~/.config/tandem/config.toml
+tandem init                                              # detects OpenCode and Codex, asks for the provider, writes ~/.config/tandem/config.toml
 tandem doctor                                            # checks OpenCode, the provider and each profile
 ```
 
@@ -87,6 +87,8 @@ Claude when and how to delegate.
 | `tandem delegate ...` | run one delegation (used by Claude) |
 | `tandem runs`, `tandem cost [--month]` | history and estimated cost by model and profile |
 | `tandem config show [--profiles]` | effective configuration and where each value comes from |
+| `tandem configure` | change profiles and Codex settings interactively, with the choices that fit your machine |
+| `tandem config set KEY VALUE` / `unset KEY` | the same in one line, e.g. `tandem config set profiles.code.runner codex` |
 | `tandem eco on/off/auto` | economy mode: Claude delegates more when its own quota runs low |
 
 ## OpenCode or Codex

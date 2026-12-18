@@ -21,7 +21,7 @@ from typing import Any
 from tandem import paths
 
 EFFORT_ORDER = ("none", "minimal", "low", "medium", "high", "xhigh", "max")
-PRESETS = ("litellm", "openrouter", "openai", "ollama", "custom")
+PRESETS = ("litellm", "openrouter", "openai", "ollama", "custom", "none")
 ON_MISSING = ("fallback", "fail")
 REPLACE_MARKER = "<!-- replace -->"
 NO_MODEL = "(no model allowed)"

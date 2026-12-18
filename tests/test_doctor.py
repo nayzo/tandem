@@ -105,3 +105,17 @@ def test_doctor_reports_broken_codex_sandbox(offline, capsys, monkeypatch):
     assert doctor.run(cfg(text)) == 1
     out = capsys.readouterr().out
     assert "sandbox" in out and "RTM_NEWADDR" in out and "docs/security.md" in out
+
+
+def test_doctor_chatgpt_only_skips_provider(capsys, monkeypatch):
+    monkeypatch.setenv("PATH", f"{FAKES}:{__import__('os').environ['PATH']}")
+    monkeypatch.setattr(doctor, "opencode_version", lambda: None)
+
+    def no_catalog(config):
+        raise AssertionError("no catalog without a provider")
+    monkeypatch.setattr(doctor, "load_catalog", no_catalog)
+    text = ('[provider]\npreset = "none"\n[runners.codex]\nauth = "chatgpt"\n'
+            + "".join(f'[profiles.{n}]\nrunner = "codex"\nmodel = "gpt-x"\n' for n in ("explore", "code", "review", "critical")))
+    assert doctor.run(cfg(text)) == 0
+    out = capsys.readouterr().out
+    assert "no API provider" in out and "gpt-x" in out

@@ -18,6 +18,13 @@ CATALOG = Catalog({x.id: x for x in [m("vendor-6-lite", "lite", (6,), 0.5), m("v
                   time.time())
 
 
+@pytest.fixture(autouse=True)
+def no_runner_probe(monkeypatch):
+    """Init detects runners: never run the real opencode or codex of the machine in tests."""
+    from tandem.detect import Environment
+    monkeypatch.setattr(install, "detect", lambda config: Environment("1.19.4", None, None, None))
+
+
 @pytest.fixture
 def provider(monkeypatch):
     monkeypatch.setenv("TANDEM_TEST_KEY", "sk-sentinel")
@@ -97,3 +104,45 @@ def test_uninstall_keeps_relinked_skill_and_survives_removed_hooks(provider, iso
     settings.write_text(json.dumps(data))
     assert cli.main(["uninstall"]) == 0
     assert link.is_symlink()
+
+
+from tandem.detect import Environment  # noqa: E402
+
+WITH_CODEX = Environment("1.19.4", "codex-cli 1", True, True)
+CODEX_ONLY = Environment(None, "codex-cli 1", True, True)
+
+
+def test_init_codex_profiles_flag(provider, isolated_home, monkeypatch):
+    monkeypatch.setattr(install, "detect", lambda config: WITH_CODEX)
+    assert run_init("--codex-profiles", "code,review") == 0
+    cfg = load_config(None)
+    assert {n: p.runner for n, p in cfg.profiles.items()} == {"explore": "opencode", "code": "codex", "review": "codex",
+                                                               "critical": "opencode"}
+    assert cfg.codex.auth == "api"
+
+
+def test_init_interactive_offers_codex_when_opencode_missing(provider, isolated_home, monkeypatch, capsys):
+    monkeypatch.setattr(install, "detect", lambda config: CODEX_ONLY)
+    answers = iter(["litellm", "https://gateway.example.test", "TANDEM_TEST_KEY", "", "", "", "", ""])
+    monkeypatch.setattr("builtins.input", lambda prompt="": next(answers))
+    assert cli.main(["init"]) == 0
+    assert "OpenCode: not installed" in capsys.readouterr().out
+    assert {p.runner for p in load_config(None).profiles.values()} == {"codex"}
+
+
+def test_init_chatgpt_only_needs_no_provider(isolated_home, monkeypatch):
+    monkeypatch.setattr(install, "detect", lambda config: CODEX_ONLY)
+
+    def no_catalog(*args):
+        raise AssertionError("no provider with a ChatGPT subscription only")
+    monkeypatch.setattr(install, "fetch_catalog", no_catalog)
+    assert cli.main(["init", "--yes", "--preset", "none", "--codex-auth", "chatgpt", "--codex-model", "gpt-x"]) == 0
+    cfg = load_config(None)
+    assert cfg.codex.auth == "chatgpt" and cfg.provider.preset == "none"
+    assert {(p.runner, p.model) for p in cfg.profiles.values()} == {("codex", "gpt-x")}
+
+
+def test_init_chatgpt_needs_a_model(isolated_home, monkeypatch, capsys):
+    monkeypatch.setattr(install, "detect", lambda config: CODEX_ONLY)
+    assert cli.main(["init", "--yes", "--preset", "none", "--codex-auth", "chatgpt"]) == 2
+    assert "--codex-model" in capsys.readouterr().err
