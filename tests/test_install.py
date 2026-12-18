@@ -153,3 +153,19 @@ def test_init_without_provider_puts_every_profile_on_codex(isolated_home, monkey
     assert cli.main(["init", "--yes", "--preset", "none", "--codex-auth", "chatgpt", "--codex-model", "gpt-x",
                      "--codex-profiles", "review"]) == 0
     assert {p.runner for p in load_config(None).profiles.values()} == {"codex"}
+
+
+def test_skill_source_is_the_plugin_skill():
+    src = install.skill_source()
+    assert src.name == "tandem" and src.parent.name == "skills" and (src / "SKILL.md").is_file()
+
+
+def test_uninstall_removes_link_to_legacy_skill_path(isolated_home, tmp_path):
+    legacy = tmp_path / "pkg" / "tandem" / "assets" / "skill"
+    legacy.mkdir(parents=True)
+    link = install.claude_dir() / "skills" / "tandem"
+    link.parent.mkdir(parents=True)
+    link.symlink_to(legacy)
+    install._save_record({"skill_link": str(link)})
+    install.uninstall()
+    assert not link.exists() and not link.is_symlink()

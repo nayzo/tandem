@@ -36,8 +36,17 @@ def claude_dir() -> Path:
     return Path.home() / ".claude"
 
 
+LEGACY_SKILL_DIRS = ("assets/skill",)  # where 0.2.x linked the skill from
+
+
 def skill_source() -> Path:
-    return Path(str(resources.files("tandem").joinpath("assets/skill")))
+    """Shared by the wheel and the plugin (plugin.json points at assets/skills)."""
+    return Path(str(resources.files("tandem").joinpath("assets/skills/tandem")))
+
+
+def _is_tandem_skill(target: Path) -> bool:
+    resolved = target.resolve()
+    return resolved == skill_source().resolve() or any(resolved.as_posix().endswith("/" + d) for d in LEGACY_SKILL_DIRS)
 
 
 def hook_command(name: str, wrap: str | None = None) -> str:
@@ -290,7 +299,7 @@ def uninstall() -> int:
     record = _record()
     link = record.get("skill_link")
     if link and Path(link).is_symlink():
-        if Path(link).resolve() == skill_source().resolve():
+        if _is_tandem_skill(Path(link)):
             Path(link).unlink()
             print(f"removed {link}")
         else:
