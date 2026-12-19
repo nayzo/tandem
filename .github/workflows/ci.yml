@@ -24,11 +24,15 @@ jobs:
           - os: macos-latest
             python: "3.13"
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    # Limits sit on the steps, not the job: waiting for a scarce macOS runner must not end in a cancelled run.
     steps:
       - uses: actions/checkout@v5
+        timeout-minutes: 5
       - uses: actions/setup-python@v6
+        timeout-minutes: 10
         with:
           python-version: ${{ matrix.python }}
       - run: python -m pip install -e ".[dev]"
+        timeout-minutes: 10
       - run: python -m pytest
+        timeout-minutes: 10
