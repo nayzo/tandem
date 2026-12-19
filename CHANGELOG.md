@@ -2,6 +2,22 @@
 
 Release notes with details: https://github.com/nayzo/tandem/releases
 
+## 0.4.0
+
+- `tandem delegate --dry-run`: shows the provider, model, effort, files sent, access and budget, then stops without
+  sending, reserving or writing anything.
+- Budget: a delegation killed before writing its record still counts its reserved worst case, and a delegation that
+  ends can no longer slip between the spend and the reservations read by another one starting.
+- A session is resumed only in the account it was started in (a short fingerprint of the key or of the ChatGPT
+  account). Sessions started before 0.4 cannot be resumed.
+- `~/.claude/settings.json`, the config and tandem's state files are written atomically, keep their permissions, and
+  two changes at once no longer lose one; two backups in the same second no longer overwrite each other.
+- An unexpected failure prints one line instead of a traceback (`TANDEM_DEBUG=1` for the details).
+- `tandem config show` prints the memory, context and Codex values; `--profiles` resolves ChatGPT subscription profiles
+  without the catalog.
+- A non-UTF-8 project context is read with a warning instead of failing.
+- An end-to-end test covers a whole day: status line, dry run, delegation, resume, history, costs, prune, uninstall.
+
 ## 0.3.4
 
 - The status line names the running delegation: `⇄ gpt-5.2·xhigh +1` (model, effort in yellow when slow and

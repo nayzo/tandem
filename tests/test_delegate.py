@@ -259,3 +259,79 @@ def test_runner_gets_only_the_provider_key_from_the_env_file(setup, monkeypatch,
     cli.main(["delegate", "--mode", "review", "--dir", str(repo), "--brief-file", str(brief)])
     seen = trace.read_text()
     assert "UNRELATED_SECRET" not in seen and "TANDEM_TEST_KEY" in seen
+
+
+def test_resume_refused_with_another_key_of_the_same_provider(setup, monkeypatch, capsys):
+    repo, brief = setup
+    cli.main(["delegate", "--mode", "review", "--dir", str(repo), "--brief-file", str(brief)])
+    monkeypatch.setenv("TANDEM_TEST_KEY", "sk-another-account-1111")
+    code = cli.main(["delegate", "--mode", "review", "--dir", str(repo), "--brief-file", str(brief), "--session", "ses_fake"])
+    err = capsys.readouterr().err
+    assert code == 2 and "account" in err and "sk-another" not in err
+
+
+def test_resume_with_the_same_key_works(setup, capsys):
+    repo, brief = setup
+    cli.main(["delegate", "--mode", "review", "--dir", str(repo), "--brief-file", str(brief)])
+    assert cli.main(["delegate", "--mode", "review", "--dir", str(repo), "--brief-file", str(brief), "--session", "ses_fake"]) == 0
+
+
+def test_account_is_a_short_fingerprint_never_the_key(setup, capsys):
+    repo, brief = setup
+    cli.main(["delegate", "--mode", "review", "--dir", str(repo), "--brief-file", str(brief)])
+    meta = json.loads((run_dir_of(capsys.readouterr().out) / "meta.json").read_text())
+    assert meta["account"].startswith("key:") and len(meta["account"]) == 16 and SENTINEL not in meta["account"]
+
+
+def test_resume_of_a_run_without_account_is_refused(setup, capsys):
+    repo, brief = setup
+    cli.main(["delegate", "--mode", "review", "--dir", str(repo), "--brief-file", str(brief)])
+    meta_file = run_dir_of(capsys.readouterr().out) / "meta.json"
+    meta = json.loads(meta_file.read_text())
+    meta.pop("account")
+    meta_file.write_text(json.dumps(meta))
+    code = cli.main(["delegate", "--mode", "review", "--dir", str(repo), "--brief-file", str(brief), "--session", "ses_fake"])
+    assert code == 2 and "0.4" in capsys.readouterr().err
+
+
+def test_dry_run_shows_everything_and_runs_nothing(setup, capsys):
+    repo, brief = setup
+    (repo / "AGENTS.md").write_text("rules")
+    code = cli.main(["delegate", "--mode", "review", "--dir", str(repo), "--brief-file", str(brief), "--dry-run"])
+    out = capsys.readouterr().out
+    assert code == 0 and "RUN_DIR" not in out
+    for word in ("vendor-6.2-pro", "gateway.example.test", "AGENTS.md", "review", "opencode", "read-only"):
+        assert word in out
+    assert SENTINEL not in out
+    assert not paths.runs_dir().exists() or not any(paths.runs_dir().iterdir())
+    assert budget.running() == []
+
+
+def test_end_to_end_status_line_dry_run_delegate_history_prune_uninstall(setup, monkeypatch, capsys, tmp_path):
+    """One user's day: status line, a dry run, a delegation, its resume, history, costs, prune, uninstall."""
+    import io
+    from tandem import hooks
+    repo, brief = setup
+    claude = tmp_path / "claude"
+    claude.mkdir()
+    (claude / "settings.json").write_text('{"statusLine": {"type": "command", "command": "echo mine"}}')
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(claude))
+    assert cli.main(["init", "--yes", "--statusline"]) == 0
+    assert "tandem" in json.loads((claude / "settings.json").read_text())["statusLine"]["command"]
+    assert cli.main(["delegate", "--mode", "review", "--dir", str(repo), "--brief-file", str(brief), "--dry-run"]) == 0
+    assert "dry run" in capsys.readouterr().out
+    assert cli.main(["delegate", "--mode", "review", "--dir", str(repo), "--brief-file", str(brief), "--title", "day"]) == 0
+    run_dir = run_dir_of(capsys.readouterr().out)
+    session = json.loads((run_dir / "meta.json").read_text())["session_id"]
+    assert cli.main(["delegate", "--mode", "review", "--dir", str(repo), "--brief-file", str(brief), "--session", session]) == 0
+    monkeypatch.setattr("sys.stdin", io.StringIO("{}"))
+    hooks.statusline([])
+    assert "⇄ idle, 2 today" in capsys.readouterr().out
+    assert cli.main(["runs"]) == 0 and "day" in capsys.readouterr().out
+    assert cli.main(["cost"]) == 0 and "vendor-6.2-pro" in capsys.readouterr().out
+    import time as _time
+    _time.sleep(1.1)  # prune keeps runs of the current second
+    assert cli.main(["runs", "--prune", "0"]) == 0
+    assert (run_dir / "meta.json").exists() and not (run_dir / "brief.md").exists()
+    assert cli.main(["uninstall"]) == 0
+    assert json.loads((claude / "settings.json").read_text())["statusLine"]["command"] == "echo mine"

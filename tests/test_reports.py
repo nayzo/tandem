@@ -100,3 +100,18 @@ def test_prune_never_follows_links_nor_touches_unfinished_runs(tmp_path):
     assert cli.main(["runs", "--prune", "30"]) == 0
     assert (outside / "precious.txt").exists()
     assert (unfinished / "brief.md").exists() and (stray / "x.txt").exists()
+
+
+def test_config_show_prints_every_section_value(capsys):
+    cfg('[provider]\npreset = "none"\n[runners.codex]\nauth = "chatgpt"\n')
+    assert cli.main(["config", "show"]) == 0
+    out = capsys.readouterr().out
+    assert "memory.note_kb = 12" in out and "context.always_attach = ()" in out and "runners.codex.auth = 'chatgpt'" in out
+
+
+def test_profiles_on_subscription_resolve_without_catalog(capsys):
+    cfg('[provider]\npreset = "none"\n[runners.codex]\nauth = "chatgpt"\n'
+        '[profiles.review]\nrunner = "codex"\nmodel = "gpt-5.2"\neffort = "high"\n')
+    assert cli.main(["config", "show", "--profiles"]) == 0
+    out = capsys.readouterr().out
+    assert "gpt-5.2, effort high (codex, ChatGPT subscription)" in out  # the other profiles still use the catalog

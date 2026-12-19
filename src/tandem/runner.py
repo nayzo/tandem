@@ -6,6 +6,7 @@ printed on stdout as they happen; the caller prints RUN_DIR= before and RESULT= 
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -133,6 +134,19 @@ def _copy_redacted(source, target, clean) -> None:
         pass
 
 
+def account_identity(config: Config, subscription: bool) -> str:
+    """A short, non-reversible fingerprint of the account a session lives in: a resume must stay in it."""
+    if subscription:
+        auth = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex").expanduser() / "auth.json"
+        try:
+            account = str(json.loads(auth.read_text()).get("tokens", {}).get("account_id") or "")
+        except (OSError, ValueError, AttributeError):
+            account = ""
+        return "chatgpt:" + (hashlib.sha256(account.encode()).hexdigest()[:8] if account else "unknown")
+    key = config.api_key() or ""
+    return "key:" + (hashlib.sha256(key.encode()).hexdigest()[:12] if key else "none")
+
+
 def provider_identity(config: Config, choice: Choice) -> str:
     """Where a session's history lives: a resume must go back to the same place."""
     return "chatgpt-subscription" if choice.rule == "subscription" else config.provider.base_url
@@ -179,6 +193,7 @@ def run(req: RunRequest, run_dir: Path) -> RunResult:
         "max_tokens": req.max_tokens,
         "billing": "subscription" if req.choice.rule == "subscription" else "api",
         "provider": provider_identity(req.config, req.choice),
+        "account": account_identity(req.config, req.choice.rule == "subscription"),
     }
     metered = False
     tokens = {"input": 0, "output": 0, "reasoning": 0, "cache_read": 0}

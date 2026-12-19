@@ -53,7 +53,9 @@ flowchart LR
   `/tmp` and `$TMPDIR` are closed too: temporary files go to a `tmp` folder of the run directory. With a ChatGPT
   subscription, Codex is forced to its ChatGPT login, so an API key stored in Codex is never billed by mistake.
 - **A resumed session stays with its provider**: tandem refuses to resume a session started with another provider URL
-  or login type. It does not tell two accounts on the same provider apart.
+  or login type, or with another account of the same provider: each run records a short SHA-256 fingerprint of the key
+  (12 hex characters) or of the ChatGPT account id (8), never the key itself. Sessions started before 0.4 have no
+  fingerprint and cannot be resumed.
 
 ## What is not enforced
 

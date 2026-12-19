@@ -112,7 +112,23 @@ def reserve(pid: int, tokens: int | None, cost: float | None, meta: dict | None 
 
 
 def release(pid: int) -> None:
-    _entry(pid).unlink(missing_ok=True)
+    """Under the admission lock: a check never reads the spend before a run's meta.json and the reservations after its
+    release, which would count that run nowhere."""
+    with admission_lock():
+        _entry(pid).unlink(missing_ok=True)
+
+
+def _reconcile(entry: dict) -> None:
+    """A delegation killed before it wrote its meta.json still spent: record its reservation as its cost."""
+    run_dir = entry.get("run_dir")
+    if not run_dir or not Path(run_dir).is_dir() or (Path(run_dir) / "meta.json").exists():
+        return
+    meta = {key: entry.get(key) for key in ("mode", "profile", "model", "effort", "runner")}
+    meta.update({"status": "interrupted", "tokens": {}, "cost": None, "unmetered": True,
+                 "assumed_tokens": int(entry.get("reserved_tokens") or 0),
+                 "assumed_cost": float(entry.get("reserved_cost") or 0.0)})
+    with contextlib.suppress(OSError):
+        (Path(run_dir) / "meta.json").write_text(json.dumps(meta, indent=2))
 
 
 def running() -> list[dict]:
@@ -131,6 +147,7 @@ def running() -> list[dict]:
         if _alive(pid):
             entries.append(data)
         else:
+            _reconcile(data)
             path.unlink(missing_ok=True)
     return entries
 

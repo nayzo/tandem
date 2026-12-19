@@ -118,18 +118,19 @@ def apply(changes: list[tuple[str, Any]]) -> None:
     """Apply (key, value or UNSET) changes to the user config; restore it and raise ConfigError if invalid."""
     for dotted, _ in changes:
         check_key(dotted)
+    from tandem import fileio
     path = user_config_file()
-    before = path.read_text() if path.exists() else ""
-    text = before
-    for dotted, value in changes:
-        text = unset_key(text, dotted) if value is UNSET else set_key(text, dotted, value)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text)
-    try:
-        load_config(None)
-    except (ConfigError, tomllib.TOMLDecodeError, ValueError, TypeError) as exc:
-        path.write_text(before)
-        raise ConfigError(str(exc)) from None
+    with fileio.locked(path):  # two sessions changing the config at once must not lose either change
+        before = path.read_text() if path.exists() else ""
+        text = before
+        for dotted, value in changes:
+            text = unset_key(text, dotted) if value is UNSET else set_key(text, dotted, value)
+        fileio.atomic_write(path, text)
+        try:
+            load_config(None)
+        except (ConfigError, tomllib.TOMLDecodeError, ValueError, TypeError) as exc:
+            fileio.atomic_write(path, before)
+            raise ConfigError(str(exc)) from None
 
 
 def _choose(question: str, choices: list[str], current: str | None) -> str:

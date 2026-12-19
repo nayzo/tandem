@@ -17,7 +17,7 @@ import time
 from importlib import resources
 from pathlib import Path
 
-from tandem import paths
+from tandem import fileio, paths
 from tandem.catalog import Catalog, ProviderAuthError, ProviderUnreachable, fetch_catalog
 from tandem.config import PRESETS, Provider, load_config, user_config_file
 from tandem.detect import describe_lines, detect
@@ -183,7 +183,7 @@ def _record() -> dict:
 def _save_record(record: dict) -> None:
     path = paths.state_dir() / "installed.json"
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(record, indent=1))
+    fileio.atomic_write(path, json.dumps(record, indent=1))
 
 
 def link_skill(record: dict) -> str:
@@ -216,14 +216,18 @@ def _load_settings() -> tuple[Path, dict | None, list[str]]:
 def _backup(settings_file: Path) -> list[str]:
     if not settings_file.exists():
         return []
-    backup = settings_file.with_name(f"settings.json.bak.{time.strftime('%Y%m%d-%H%M%S')}")
+    stamp = time.strftime('%Y%m%d-%H%M%S')
+    backup = settings_file.with_name(f"settings.json.bak.{stamp}")
+    count = 1
+    while backup.exists():  # two changes in the same second keep both backups
+        count += 1
+        backup = settings_file.with_name(f"settings.json.bak.{stamp}-{count}")
     shutil.copy2(settings_file, backup)
     return [f"backup: {backup}"]
 
 
 def _write_settings(settings_file: Path, settings: dict) -> None:
-    settings_file.parent.mkdir(parents=True, exist_ok=True)
-    settings_file.write_text(json.dumps(settings, indent=2) + "\n")
+    fileio.atomic_write(settings_file, json.dumps(settings, indent=2) + "\n")
 
 
 def _set_statusline(settings: dict, record: dict) -> list[str]:

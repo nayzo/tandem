@@ -54,10 +54,8 @@ def _epoch(path: Path) -> float | None:
 
 
 def _write(path: Path, text: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(text)
-    tmp.replace(path)
+    from tandem import fileio
+    fileio.atomic_write(path, text)
 
 
 def record_rate(rate_limits: dict) -> None:

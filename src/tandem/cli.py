@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from collections.abc import Callable
 
@@ -48,4 +49,14 @@ def main(argv: list[str] | None = None) -> int:
     if not getattr(args, "handler", None):
         parser.print_help(sys.stdout)
         return 2
-    return int(args.handler(args))
+    try:
+        return int(args.handler(args))
+    except KeyboardInterrupt:
+        print("tandem: interrupted", file=sys.stderr)
+        return 130
+    except Exception as exc:  # noqa: BLE001 - one fixed line, never a traceback that could carry a secret
+        if os.environ.get("TANDEM_DEBUG"):
+            raise
+        print(f"tandem: internal error ({type(exc).__name__}). Run again with TANDEM_DEBUG=1 to see the details, and "
+              "report it if it persists.", file=sys.stderr)
+        return 1

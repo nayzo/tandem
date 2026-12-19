@@ -118,14 +118,22 @@ def cost(month: bool) -> int:
 
 def config_show(config: Config, profiles_only: bool) -> int:
     if profiles_only:
-        try:
-            catalog = load_catalog(config)
-        except (ProviderUnreachable, ProviderAuthError) as exc:
-            catalog = None
-            print(f"(catalog unavailable: {exc})")
+        from tandem.selection import is_subscription, subscription_choice
+        catalog = None
+        if not all(is_subscription(config, p) for p in config.profiles.values()):
+            try:
+                catalog = load_catalog(config)
+            except (ProviderUnreachable, ProviderAuthError) as exc:
+                print(f"(catalog unavailable: {exc})")
         for name, profile in config.profiles.items():
             resolved = "?"
-            if catalog is not None:
+            if is_subscription(config, profile):
+                try:
+                    choice = subscription_choice(config, name)
+                    resolved = f"{choice.model}, effort {choice.effort} (codex, ChatGPT subscription)"
+                except SelectionError as exc:
+                    resolved = f"unavailable ({exc})"
+            elif catalog is not None:
                 try:
                     choice = choose(config, name, catalog, remember=False)
                     resolved = f"{choice.model}, effort {choice.effort}"
@@ -148,8 +156,12 @@ def _lookup(config: Config, dotted: str):
     if parts[0] == "profiles" and len(parts) == 3 and parts[1] in config.profiles:
         return getattr(config.profiles[parts[1]], parts[2], None)
     mapping = {
-        "provider": config.provider, "permissions": config.permissions, "eco": config.eco,
+        "provider": config.provider, "permissions": config.permissions, "eco": config.eco, "memory": config.memory,
     }
+    if parts[0] == "context" and parts[1:] == ["always_attach"]:
+        return config.always_attach
+    if parts[0] == "runners" and len(parts) == 3 and parts[1] == "codex":
+        return getattr(config.codex, parts[2], None)
     if parts[0] in mapping and len(parts) == 2:
         return getattr(mapping[parts[0]], parts[1], None)
     if parts[0] == "models" and len(parts) == 2:

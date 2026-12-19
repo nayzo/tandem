@@ -104,3 +104,12 @@ def test_always_attach_must_be_absolute_or_home(tmp_path, monkeypatch):
     (tmp_path / "rules.md").write_text("x")
     files, warnings = attachments(repo(tmp_path), [], always=("rules.md",))
     assert files == [] and any("absolute" in w for w in warnings)
+
+
+def test_non_utf8_context_is_read_with_a_warning(tmp_path):
+    from tandem.config import project_context
+    path = repo(tmp_path)
+    (path / ".tandem").mkdir()
+    (path / ".tandem" / "context.md").write_bytes(b"caf\xe9 rules")
+    text, warnings = project_context(path)
+    assert "caf" in text and any("UTF-8" in w for w in warnings)

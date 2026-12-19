@@ -109,3 +109,30 @@ def test_check_no_price_warning_for_subscription():
     choice = Choice(UNPRICED.id, "high", "subscription", UNPRICED)
     warnings = check(cfg, cfg.profiles["code"], choice, over_budget=False)
     assert not any("price" in w for w in warnings)
+
+
+def test_killed_delegation_keeps_its_reserved_cost(monkeypatch):
+    import json
+    from tandem import budget, paths
+    run_dir = paths.runs_dir() / "20991231-000000-999-abcdef"
+    run_dir.mkdir(parents=True)
+    budget.reserve(424242, 5000, 1.25, {"run_dir": str(run_dir), "model": "m", "profile": "review"})
+    monkeypatch.setattr(budget, "_alive", lambda pid: False)
+    assert budget.running() == []
+    meta = json.loads((run_dir / "meta.json").read_text())
+    assert meta["status"] == "interrupted" and meta["unmetered"] is True
+    assert meta["assumed_tokens"] == 5000 and meta["assumed_cost"] == 1.25
+
+
+def test_release_waits_for_the_admission_lock():
+    import threading, time as _time
+    from tandem import budget
+    budget.reserve(1, 10, 0.1)
+    done = []
+    with budget.admission_lock():
+        worker = threading.Thread(target=lambda: (budget.release(1), done.append(True)))
+        worker.start()
+        _time.sleep(0.2)
+        assert not done  # a delegation that ends cannot vanish between the spend and the reservation reads
+    worker.join(2)
+    assert done

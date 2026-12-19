@@ -250,6 +250,20 @@ def repo_file(path: Path, project_dir: Path) -> tuple[Path | None, str | None]:
     return target, None
 
 
+def _read_text(path: Path, warnings: list[str]) -> str:
+    """A context file as text: unreadable is a warning, non-UTF-8 is read with replacement characters."""
+    try:
+        raw = path.read_bytes()
+    except OSError as exc:
+        warnings.append(f"ignored {path.name}: {exc.strerror or 'unreadable'}")
+        return ""
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        warnings.append(f"{path.name} is not UTF-8: read with replacement characters")
+        return raw.decode("utf-8", errors="replace")
+
+
 def project_context(project_dir: Path) -> tuple[str, list[str]]:
     """Context text for the delegate: the repository's `.tandem/context.md`, then the user's overlay."""
     warnings: list[str] = []
@@ -258,10 +272,10 @@ def project_context(project_dir: Path) -> tuple[str, list[str]]:
     if warning:
         warnings.append(warning)
     if repo_context is not None:
-        parts.append(repo_context.read_text())
+        parts.append(_read_text(repo_context, warnings))
     overlay = config_dir_projects() / f"{project_name(project_dir)}.md"
     if overlay.is_file():
-        text = overlay.read_text()
+        text = _read_text(overlay, warnings)
         if text.lstrip().startswith(REPLACE_MARKER):
             parts = [text.lstrip().removeprefix(REPLACE_MARKER).lstrip("\n")]
         else:

@@ -41,6 +41,8 @@ def configure(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--timeout", type=int, help="seconds (default: the profile's)")
     parser.add_argument("--title", help="short title for the run")
     parser.add_argument("--over-budget", action="store_true", help="run even if the daily budget is reached (unless hard)")
+    parser.add_argument("--dry-run", action="store_true",
+                        help="show provider, model, files sent, permissions and budget, then stop without running")
 
 
 def _err(message: str) -> None:
@@ -74,7 +76,8 @@ def runner_notes(config, runner: str, mode: str) -> list[str]:
     return []
 
 
-def _check_usage(args: argparse.Namespace, project_dir: Path, runner: str = "opencode", provider: str | None = None) -> None:
+def _check_usage(args: argparse.Namespace, project_dir: Path, runner: str = "opencode", provider: str | None = None,
+                 account: str | None = None) -> None:
     if not project_dir.is_dir():
         raise UsageError(f"--dir {project_dir} is not a directory")
     if not args.brief_file.is_file():
@@ -93,9 +96,61 @@ def _check_usage(args: argparse.Namespace, project_dir: Path, runner: str = "ope
         if origin.get("provider") and origin.get("provider") != provider:
             raise UsageError(f"session {args.session} was held by another provider ({origin.get('provider')}): "
                              "start a new delegation rather than send its history elsewhere")
+        if origin.get("account") is None:
+            raise UsageError(f"session {args.session} was started before tandem 0.4, which did not record its account: "
+                             "start a new delegation")
+        if origin.get("account") != account:
+            raise UsageError(f"session {args.session} belongs to another account of this provider: start a new "
+                             "delegation rather than send its history to another account")
         if origin.get("runner", "opencode") != runner:
             raise UsageError(f"session {args.session} was started with {origin.get('runner', 'opencode')}, "
                              f"this profile runs {runner}: use a profile with the same runner")
+
+
+def _size(path: Path) -> str:
+    try:
+        return f"{(path.stat().st_size + 1023) // 1024} KB"
+    except OSError:
+        return "?"
+
+
+def _dry_run(args, config, profile, profile_name, choice, runner_name, subscription, files, context, project_dir,
+             warnings) -> int:
+    """What a delegation would do, without running it, reserving budget or writing a run folder."""
+    from tandem.context import claude_memory_dir
+    provider = "ChatGPT subscription (codex login)" if subscription else config.provider.base_url
+    key = "" if subscription or not config.provider.key_env else f", key from ${config.provider.key_env}"
+    print(f"mode      {args.mode} (profile {profile_name})")
+    print(f"runner    {runner_name}")
+    print(f"provider  {provider}{key}")
+    print(f"model     {choice.model}, effort {choice.effort}")
+    worst_tokens, worst_cost = budget.worst_case(profile, choice.info)
+    limit = f"{worst_tokens} tokens" if worst_tokens else "no max_tokens"
+    if worst_cost is not None:
+        limit += f", up to ${worst_cost:.2f}"
+    print(f"limits    {limit}, timeout {args.timeout or profile.timeout}s")
+    print("sent      the brief " + f"({_size(args.brief_file)})")
+    for path in files:
+        print(f"          {path} ({_size(path)})")
+    if context:
+        print(f"          project context ({len(context.encode()) // 1024 + 1} KB)")
+    if args.mode == "review" and runner_name == "codex":
+        print("access    read-only, Codex sandbox: it can read any of your files, no network, no writes")
+    elif args.mode == "review":
+        dirs = ", ".join(config.permissions.review_dirs) or "none"
+        print(f"access    read-only: {project_dir}, this project's memory ({claude_memory_dir(project_dir)}), "
+              f"review_dirs: {dirs}; shell limited to read-only git and gh")
+    else:
+        print(f"access    edits in the worktree {project_dir} only; no commit, push, network or secrets")
+    try:
+        found = budget.check(config, profile, choice, over_budget=args.over_budget)
+        print("budget    " + ("; ".join(found) if found else "within today's budget"))
+    except budget.BudgetExceeded as exc:
+        print(f"budget    would be refused: {exc}")
+    for warning in warnings:
+        print(f"warning   {warning}")
+    print("dry run: nothing was sent, reserved or written")
+    return OK
 
 
 def handle(args: argparse.Namespace) -> int:
@@ -109,7 +164,7 @@ def handle(args: argparse.Namespace) -> int:
         runner_name = config.profiles[profile_name].runner
         subscription = is_subscription(config, config.profiles[profile_name])
         provider = "chatgpt-subscription" if subscription else config.provider.base_url
-        _check_usage(args, project_dir, runner_name, provider)
+        _check_usage(args, project_dir, runner_name, provider, runner.account_identity(config, subscription))
         _check_runner(config, runner_name)
         if subscription and not chatgpt_login(get_adapter("codex").binary(config)):
             raise UsageError("this profile uses your ChatGPT subscription but Codex is not logged in with ChatGPT: "
@@ -126,6 +181,9 @@ def handle(args: argparse.Namespace) -> int:
         warnings = [*config.warnings, *file_warnings, *context_warnings, *runner_notes(config, runner_name, args.mode)]
         if catalog is not None and catalog.stale:
             warnings.append("the model catalog could not be refreshed: using the cached one")
+        if args.dry_run:
+            return _dry_run(args, config, profile, profile_name, choice, runner_name, subscription, files, context,
+                            project_dir, warnings)
         # Admission is atomic: two delegations started together cannot both pass max_parallel or the budget.
         with budget.admission_lock():
             if len(budget.running()) >= config.max_parallel:
