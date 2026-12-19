@@ -94,7 +94,7 @@ def _check_usage(args: argparse.Namespace, project_dir: Path, runner: str = "ope
         if Path(origin.get("dir", "")).resolve() != project_dir or origin.get("mode") != args.mode:
             raise UsageError(f"session {args.session} belongs to {origin.get('mode')} mode in {origin.get('dir')}: resume it there")
         if origin.get("provider") and origin.get("provider") != provider:
-            raise UsageError(f"session {args.session} was held by another provider ({origin.get('provider')}): "
+            raise UsageError(f"session {args.session} was held by another provider ({_no_userinfo(origin.get('provider'))}): "
                              "start a new delegation rather than send its history elsewhere")
         if origin.get("account") is None:
             raise UsageError(f"session {args.session} was started before tandem 0.4, which did not record its account: "
@@ -113,10 +113,8 @@ def _check_usage(args: argparse.Namespace, project_dir: Path, runner: str = "ope
 def _no_userinfo(url: str) -> str:
     """The provider URL without any user:password part."""
     from urllib.parse import urlsplit, urlunsplit
-    parts = urlsplit(url)
-    if "@" not in parts.netloc:
-        return url
-    return urlunsplit(parts._replace(netloc=parts.netloc.rsplit("@", 1)[1]))
+    parts = urlsplit(url or "")
+    return urlunsplit(parts._replace(netloc=parts.netloc.rsplit("@", 1)[-1], query="", fragment=""))
 
 
 def _size(path: Path) -> str:

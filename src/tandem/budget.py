@@ -51,16 +51,24 @@ def worst_case(profile: Profile, info: ModelInfo) -> tuple[int | None, float | N
 
 
 def spent_today() -> tuple[int, float, bool]:
-    prefix = datetime.now().strftime("%Y%m%d-")
-    tokens, cost, unknown = 0, 0.0, False
+    tokens, cost, unknown, _ = _spent(datetime.now().strftime("%Y%m%d-"))
+    return tokens, cost, unknown
+
+
+def _spent(prefix: str) -> tuple[int, float, bool, set[str]]:
+    """Today's spend, and the run folders it counted (so their reservations are not counted again)."""
+    tokens, cost, unknown, counted = 0, 0.0, False, set()
     runs = paths.runs_dir()
     if not runs.is_dir():
-        return 0, 0.0, False
+        return 0, 0.0, False, counted
     for run in runs.glob(prefix + "*"):
         try:
             meta = json.loads((run / "meta.json").read_text())
-        except (FileNotFoundError, json.JSONDecodeError):
+        except (OSError, json.JSONDecodeError):
             continue
+        if not isinstance(meta, dict):
+            continue
+        counted.add(str(run))
         tokens += total_tokens(meta.get("tokens") or {})
         if meta.get("unmetered"):
             tokens += int(meta.get("assumed_tokens") or 0)
@@ -74,7 +82,7 @@ def spent_today() -> tuple[int, float, bool]:
             unknown = unknown or (bool(meta.get("tokens")) and meta.get("billing") != "subscription")
         else:
             cost += float(meta["cost"])
-    return tokens, round(cost, 6), unknown
+    return tokens, round(cost, 6), unknown, counted
 
 
 def _alive(pid: int) -> bool:
@@ -164,14 +172,17 @@ def running(reconcile: bool = True) -> list[dict]:
             entries.append(data)
         elif reconcile and _reconcile(data):
             path.unlink(missing_ok=True)
+        elif reconcile:
+            entries.append(data)  # its record could not be written: keep counting its reservation
     return entries
 
 
-def reserved(exclude_pid: int | None = None, entries: list[dict] | None = None) -> tuple[int, float]:
-    """What live delegations may still spend. A finished one waiting for its release is counted by its record."""
+def reserved(exclude_pid: int | None = None, entries: list[dict] | None = None,
+             counted: set[str] | None = None) -> tuple[int, float]:
+    """What live delegations may still spend, except the runs whose record the spend already `counted`."""
     tokens, cost = 0, 0.0
     for entry in running() if entries is None else entries:
-        if entry["pid"] == exclude_pid or _finished(entry.get("run_dir")):
+        if entry["pid"] == exclude_pid or (counted is not None and entry.get("run_dir") in counted):
             continue
         tokens += int(entry.get("reserved_tokens", 0))
         cost += float(entry.get("reserved_cost", 0.0))
@@ -185,8 +196,8 @@ def check(config: Config, profile: Profile, choice: Choice, over_budget: bool, r
         return warnings
     # Live delegations first (dead ones become spend), then the spend: each run is counted once, as one or the other.
     entries = running(reconcile=reconcile)
-    spent_tokens, spent_cost, unknown = spent_today()
-    held_tokens, held_cost = reserved(exclude_pid=os.getpid(), entries=entries)
+    spent_tokens, spent_cost, unknown, counted = _spent(datetime.now().strftime("%Y%m%d-"))
+    held_tokens, held_cost = reserved(exclude_pid=os.getpid(), entries=entries, counted=counted)
     worst_tokens, worst_cost = worst_case(profile, choice.info)
     if worst_tokens is None:
         warnings.append(f"profile {profile.name} has no max_tokens: this delegation is not bounded by the daily budget")

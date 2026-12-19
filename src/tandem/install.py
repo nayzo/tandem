@@ -429,6 +429,7 @@ def _codex_setup(profiles: dict[str, dict], interactive: bool, provider_less: bo
     return codex_auth
 
 
+@_transaction
 def init(preset: str | None, base_url: str | None, key_env: str | None, language: str, hooks: bool,
          force: bool, interactive: bool, review_family: str | None = None, hint: str | None = None,
          codex_profiles: str | None = None, codex_auth: str | None = None, codex_model: str | None = None,

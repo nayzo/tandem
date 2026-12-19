@@ -166,7 +166,7 @@ def test_a_finished_run_waiting_for_release_is_not_counted_twice():
     run_dir.mkdir(parents=True)
     (run_dir / "meta.json").write_text(json.dumps({"status": "ok", "cost": 2.0}))
     budget.reserve(os.getppid(), 100, 2.0, {"run_dir": str(run_dir)})
-    assert budget.reserved() == (0, 0.0)
+    assert budget.reserved(counted={str(run_dir)}) == (0, 0.0)
 
 
 def test_reconcile_keeps_the_reservation_when_it_cannot_write(monkeypatch):
@@ -186,3 +186,40 @@ def test_running_without_reconcile_touches_nothing(monkeypatch):
     monkeypatch.setattr(budget, "_alive", lambda pid: False)
     assert budget.running(reconcile=False) == []
     assert (paths.current_dir() / "464646.json").exists()
+
+
+def test_check_counts_a_run_whose_report_appears_between_the_two_reads(monkeypatch):
+    import json
+    from tandem import budget, paths
+    from tandem.config import load_config
+    from tandem.catalog import ModelInfo
+    from tandem.selection import Choice
+    cfg = paths.config_dir() / "config.toml"
+    cfg.parent.mkdir(parents=True, exist_ok=True)
+    cfg.write_text('[provider]\npreset = "none"\n[budget]\ndaily = 2.5\n[profiles.review]\nmax_tokens = 1000\n')
+    config = load_config(None)
+    info = ModelInfo("m", "pro", (1,), 1.0, 1000.0, True, 1000)
+    choice = Choice("m", "high", "family", info, ())
+    run_dir = paths.runs_dir() / "20991231-000004-995-abcdef"
+    run_dir.mkdir(parents=True)
+    budget.reserve(os.getppid(), 1000, 2.0, {"run_dir": str(run_dir)})
+    real = budget._spent
+
+    def spent_then_report(prefix):
+        result = real(prefix)
+        (run_dir / "meta.json").write_text(json.dumps({"status": "ok", "cost": 2.0}))
+        return result
+
+    monkeypatch.setattr(budget, "_spent", spent_then_report)
+    with pytest.raises(budget.BudgetExceeded):
+        budget.check(config, config.profiles["review"], choice, over_budget=False)  # 2 held + 1 worst case > 2.5
+
+
+def test_a_dead_run_whose_record_cannot_be_written_stays_counted(monkeypatch):
+    from tandem import budget, paths
+    run_dir = paths.runs_dir() / "20991231-000005-994-abcdef"
+    run_dir.mkdir(parents=True)
+    budget.reserve(474747, 10, 1.0, {"run_dir": str(run_dir)})
+    monkeypatch.setattr(budget, "_alive", lambda pid: False)
+    monkeypatch.setattr(budget.fileio, "atomic_write", lambda *a, **k: (_ for _ in ()).throw(OSError("full")))
+    assert budget.reserved() == (10, 1.0)
