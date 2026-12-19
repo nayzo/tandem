@@ -218,7 +218,7 @@ the key). An unexpected failure prints one fixed line; `TANDEM_DEBUG=1` shows th
   passed as is), Claude Code's quota from its status line input, and its plugin list.
 - **Kept on disk**, in `~/.local/state/tandem/` (or `$XDG_STATE_HOME/tandem`; delegation folders readable by you
   only): each delegation's brief, live log, events and report, until you run `tandem runs --prune DAYS`, and its
-  record (title, model, tokens, cost, paths, session id, a 12-character fingerprint of the account), kept for costs; the model catalog cache; economy mode state. The provider key
+  record (title, model, tokens, cost, paths, session id, a short fingerprint of the account), kept for costs; the model catalog cache; economy mode state. The provider key
   is masked in everything tandem writes.
 - **Changed outside its own folders:** only `~/.claude/settings.json`, and only when you ask (`/tandem:setup`,
   `tandem init`): the status line entry, and with the package's `--hooks` two hooks; the package's `tandem init`

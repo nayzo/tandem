@@ -64,6 +64,7 @@ class RunRequest:
     max_tokens: int | None = None
     warnings: list[str] = field(default_factory=list)
     runner: str = "opencode"
+    account: str | None = None  # the identity checked before the run; recomputed when absent
 
 
 @dataclass
@@ -193,7 +194,7 @@ def run(req: RunRequest, run_dir: Path) -> RunResult:
         "max_tokens": req.max_tokens,
         "billing": "subscription" if req.choice.rule == "subscription" else "api",
         "provider": provider_identity(req.config, req.choice),
-        "account": account_identity(req.config, req.choice.rule == "subscription"),
+        "account": req.account or account_identity(req.config, req.choice.rule == "subscription"),
     }
     metered = False
     tokens = {"input": 0, "output": 0, "reasoning": 0, "cache_read": 0}

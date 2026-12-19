@@ -6,12 +6,15 @@ import contextlib
 import fcntl
 import os
 import tempfile
+import threading
 from pathlib import Path
 
 
 def atomic_write(path: Path, text: str) -> None:
     """Write through a unique temporary file in the same folder, then rename: readers never see half a file, and the
-    file keeps its permissions."""
+    file keeps its permissions. A symbolic link (dotfiles) stays a link: its target is written."""
+    if path.is_symlink():
+        path = path.resolve()
     path.parent.mkdir(parents=True, exist_ok=True)
     try:
         mode = path.stat().st_mode & 0o777
@@ -32,13 +35,32 @@ def atomic_write(path: Path, text: str) -> None:
         raise
 
 
+_held: dict[str, int] = {}
+_guard = threading.Lock()
+_owners: dict[str, threading.RLock] = {}
+
+
 @contextlib.contextmanager
 def locked(path: Path):
-    """Exclusive lock for a read-modify-write of `path`, held on a side file `.<name>.lock`."""
+    """Exclusive lock for a read-modify-write of `path`, held on a side file `.<name>.lock`: between processes by
+    flock, between threads by a lock per path; reentrant within one thread."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path.parent / f".{path.name}.lock", "w") as handle:
-        fcntl.flock(handle, fcntl.LOCK_EX)
-        try:
-            yield
-        finally:
-            fcntl.flock(handle, fcntl.LOCK_UN)
+    key = str(path.parent.resolve() / path.name)
+    with _guard:
+        owner = _owners.setdefault(key, threading.RLock())
+    with owner:
+        if _held.get(key):
+            _held[key] += 1
+            try:
+                yield
+            finally:
+                _held[key] -= 1
+            return
+        with open(path.parent / f".{path.name}.lock", "w") as handle:
+            fcntl.flock(handle, fcntl.LOCK_EX)
+            _held[key] = 1
+            try:
+                yield
+            finally:
+                _held[key] = 0
+                fcntl.flock(handle, fcntl.LOCK_UN)

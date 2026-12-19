@@ -14,7 +14,7 @@ from pathlib import Path
 
 from tandem import budget, paths, runner
 from tandem.http import HttpError
-from tandem.catalog import ProviderAuthError, ProviderUnreachable, load_catalog
+from tandem.catalog import ProviderAuthError, ProviderUnreachable, cached_catalog, load_catalog
 from tandem.config import ConfigError, load_config, project_context
 from tandem.context import attachments, is_linked_worktree
 from tandem.detect import chatgpt_login
@@ -99,12 +99,24 @@ def _check_usage(args: argparse.Namespace, project_dir: Path, runner: str = "ope
         if origin.get("account") is None:
             raise UsageError(f"session {args.session} was started before tandem 0.4, which did not record its account: "
                              "start a new delegation")
+        if account is not None and account.endswith(":unknown"):
+            raise UsageError("cannot tell which ChatGPT account Codex is logged in with: start a new delegation rather "
+                             "than resume a session that may belong to another account")
         if origin.get("account") != account:
             raise UsageError(f"session {args.session} belongs to another account of this provider: start a new "
                              "delegation rather than send its history to another account")
         if origin.get("runner", "opencode") != runner:
             raise UsageError(f"session {args.session} was started with {origin.get('runner', 'opencode')}, "
                              f"this profile runs {runner}: use a profile with the same runner")
+
+
+def _no_userinfo(url: str) -> str:
+    """The provider URL without any user:password part."""
+    from urllib.parse import urlsplit, urlunsplit
+    parts = urlsplit(url)
+    if "@" not in parts.netloc:
+        return url
+    return urlunsplit(parts._replace(netloc=parts.netloc.rsplit("@", 1)[1]))
 
 
 def _size(path: Path) -> str:
@@ -118,7 +130,7 @@ def _dry_run(args, config, profile, profile_name, choice, runner_name, subscript
              warnings) -> int:
     """What a delegation would do, without running it, reserving budget or writing a run folder."""
     from tandem.context import claude_memory_dir
-    provider = "ChatGPT subscription (codex login)" if subscription else config.provider.base_url
+    provider = "ChatGPT subscription (codex login)" if subscription else _no_userinfo(config.provider.base_url)
     key = "" if subscription or not config.provider.key_env else f", key from ${config.provider.key_env}"
     print(f"mode      {args.mode} (profile {profile_name})")
     print(f"runner    {runner_name}")
@@ -138,12 +150,18 @@ def _dry_run(args, config, profile, profile_name, choice, runner_name, subscript
         print("access    read-only, Codex sandbox: it can read any of your files, no network, no writes")
     elif args.mode == "review":
         dirs = ", ".join(config.permissions.review_dirs) or "none"
+        extra = ", ".join(config.permissions.review_allow)
+        shell = "read-only git and gh" + (f", plus your review_allow: {extra}" if extra else "")
         print(f"access    read-only: {project_dir}, this project's memory ({claude_memory_dir(project_dir)}), "
-              f"review_dirs: {dirs}; shell limited to read-only git and gh")
+              f"review_dirs: {dirs}; shell: {shell}")
+    elif runner_name == "codex":
+        print(f"access    writes in the worktree {project_dir} only (Codex sandbox, no network); it can read any of "
+              "your files")
     else:
-        print(f"access    edits in the worktree {project_dir} only; no commit, push, network or secrets")
+        print(f"access    edits in the worktree {project_dir}; commit, push, network commands and secret files are "
+              "denied by rules, not a sandbox: review the diff")
     try:
-        found = budget.check(config, profile, choice, over_budget=args.over_budget)
+        found = budget.check(config, profile, choice, over_budget=args.over_budget, reconcile=False)
         print("budget    " + ("; ".join(found) if found else "within today's budget"))
     except budget.BudgetExceeded as exc:
         print(f"budget    would be refused: {exc}")
@@ -164,7 +182,8 @@ def handle(args: argparse.Namespace) -> int:
         runner_name = config.profiles[profile_name].runner
         subscription = is_subscription(config, config.profiles[profile_name])
         provider = "chatgpt-subscription" if subscription else config.provider.base_url
-        _check_usage(args, project_dir, runner_name, provider, runner.account_identity(config, subscription))
+        account = runner.account_identity(config, subscription)
+        _check_usage(args, project_dir, runner_name, provider, account)
         _check_runner(config, runner_name)
         if subscription and not chatgpt_login(get_adapter("codex").binary(config)):
             raise UsageError("this profile uses your ChatGPT subscription but Codex is not logged in with ChatGPT: "
@@ -174,6 +193,13 @@ def handle(args: argparse.Namespace) -> int:
         catalog = None
         if is_subscription(config, profile):
             choice = subscription_choice(config, profile_name, flag_model=args.model, flag_effort=args.effort)
+        elif args.dry_run:
+            # A dry run sends nothing and writes nothing: the catalog on disk only, and no remembered choice.
+            catalog = cached_catalog(config)
+            if catalog is None:
+                raise UsageError("no model catalog on disk yet: run `tandem models sync` once, then the dry run")
+            choice = choose(config, profile_name, catalog, flag_model=args.model, flag_effort=args.effort,
+                            remember=False)
         else:
             catalog = load_catalog(config)
             choice = choose(config, profile_name, catalog, flag_model=args.model, flag_effort=args.effort)
@@ -213,7 +239,7 @@ def handle(args: argparse.Namespace) -> int:
             mode=args.mode, project_dir=project_dir, brief=args.brief_file.read_text(), title=title,
             profile=profile_name, choice=choice, config=config, attachments=files, session=args.session,
             timeout=args.timeout or profile.timeout, project_context=context, max_tokens=profile.max_tokens,
-            warnings=warnings, runner=runner_name,
+            warnings=warnings, runner=runner_name, account=account,
         ), run_dir)
     finally:
         budget.release(os.getpid())

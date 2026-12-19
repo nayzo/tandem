@@ -26,6 +26,7 @@ def setup(monkeypatch, tmp_path):
     monkeypatch.setattr(catalog, "load_catalog", lambda config, refresh=False: Catalog({PRO.id: PRO}, time.time()))
     from tandem import delegate
     monkeypatch.setattr(delegate, "load_catalog", lambda config, refresh=False: Catalog({PRO.id: PRO}, time.time()))
+    monkeypatch.setattr(delegate, "cached_catalog", lambda config: Catalog({PRO.id: PRO}, time.time()))
     repo = tmp_path / "repo"
     repo.mkdir()
     subprocess.run(["git", "init", "-q", str(repo)], check=True)
@@ -335,3 +336,43 @@ def test_end_to_end_status_line_dry_run_delegate_history_prune_uninstall(setup, 
     assert (run_dir / "meta.json").exists() and not (run_dir / "brief.md").exists()
     assert cli.main(["uninstall"]) == 0
     assert json.loads((claude / "settings.json").read_text())["statusLine"]["command"] == "echo mine"
+
+
+def test_dry_run_never_fetches_nor_remembers(setup, monkeypatch, capsys):
+    from tandem import delegate, selection
+    repo, brief = setup
+    monkeypatch.setattr(delegate, "load_catalog", lambda *a, **k: pytest.fail("dry run fetched the catalog"))
+    calls = []
+    real = delegate.choose
+    monkeypatch.setattr(delegate, "choose", lambda *a, **k: calls.append(k.get("remember")) or real(*a, **k))
+    assert cli.main(["delegate", "--mode", "review", "--dir", str(repo), "--brief-file", str(brief), "--dry-run"]) == 0
+    assert calls == [False]
+
+
+def test_dry_run_without_cache_says_so(setup, monkeypatch, capsys):
+    from tandem import delegate
+    repo, brief = setup
+    monkeypatch.setattr(delegate, "cached_catalog", lambda config: None)
+    assert cli.main(["delegate", "--mode", "review", "--dir", str(repo), "--brief-file", str(brief), "--dry-run"]) == 2
+    assert "models sync" in capsys.readouterr().err
+
+
+def test_dry_run_hides_credentials_in_the_provider_url(setup, capsys):
+    repo, brief = setup
+    cfg = paths.config_dir() / "config.toml"
+    cfg.write_text(cfg.read_text().replace("https://gateway.example.test", "https://user:pw-secret@gateway.example.test"))
+    cli.main(["delegate", "--mode", "review", "--dir", str(repo), "--brief-file", str(brief), "--dry-run"])
+    assert "pw-secret" not in capsys.readouterr().out
+
+
+def test_resume_refused_when_the_chatgpt_account_is_unknown(setup, monkeypatch, capsys):
+    from tandem import delegate, runner
+    repo, brief = setup
+    cli.main(["delegate", "--mode", "review", "--dir", str(repo), "--brief-file", str(brief)])
+    meta_file = run_dir_of(capsys.readouterr().out) / "meta.json"
+    meta = json.loads(meta_file.read_text())
+    meta["account"] = "chatgpt:unknown"
+    meta_file.write_text(json.dumps(meta))
+    monkeypatch.setattr(runner, "account_identity", lambda config, subscription: "chatgpt:unknown")
+    code = cli.main(["delegate", "--mode", "review", "--dir", str(repo), "--brief-file", str(brief), "--session", "ses_fake"])
+    assert code == 2 and "account" in capsys.readouterr().err

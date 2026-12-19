@@ -42,3 +42,40 @@ def test_two_backups_in_the_same_second_do_not_collide(tmp_path, monkeypatch):
     settings.write_text('{"a": 1}')
     second = install._backup(settings)
     assert first != second and len(list(tmp_path.glob("settings.json.bak.*"))) == 2
+
+
+def test_atomic_write_through_a_symlink_keeps_the_link(tmp_path):
+    target = tmp_path / "dotfiles" / "settings.json"
+    target.parent.mkdir()
+    target.write_text("old")
+    link = tmp_path / "settings.json"
+    link.symlink_to(target)
+    fileio.atomic_write(link, "new")
+    assert link.is_symlink() and target.read_text() == "new"
+
+
+def test_locked_is_reentrant_in_one_process(tmp_path):
+    path = tmp_path / "f"
+    with fileio.locked(path):
+        with fileio.locked(path):
+            fileio.atomic_write(path, "x")
+    assert path.read_text() == "x"
+
+
+def test_two_settings_transactions_lose_nothing(tmp_path, monkeypatch):
+    import json
+    from tandem import install
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
+
+    @install._transaction
+    def add(key):
+        settings_file, settings, _ = install._load_settings()
+        settings[key] = True
+        install._write_settings(settings_file, settings)
+
+    threads = [threading.Thread(target=add, args=(f"k{i}",)) for i in range(8)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert len(json.loads((tmp_path / "settings.json").read_text())) == 8

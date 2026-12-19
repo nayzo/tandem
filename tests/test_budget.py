@@ -136,3 +136,53 @@ def test_release_waits_for_the_admission_lock():
         assert not done  # a delegation that ends cannot vanish between the spend and the reservation reads
     worker.join(2)
     assert done
+
+
+def test_a_run_that_dies_between_the_two_reads_is_counted_once(monkeypatch):
+    from tandem import budget, paths
+    from tandem.config import load_config
+    run_dir = paths.runs_dir() / "20991231-000001-998-abcdef"
+    run_dir.mkdir(parents=True)
+    budget.reserve(434343, 100, 2.0, {"run_dir": str(run_dir)})
+    alive = {"v": True}
+    monkeypatch.setattr(budget, "_alive", lambda pid: alive["v"])
+    real_spent = budget.spent_today
+
+    def spent_then_die():
+        result = real_spent()
+        alive["v"] = False  # dies right after the spend was read
+        return result
+
+    monkeypatch.setattr(budget, "spent_today", spent_then_die)
+    entries = budget.running()
+    tokens, cost = budget.reserved(entries=entries)
+    assert (tokens, cost) == (100, 2.0)
+
+
+def test_a_finished_run_waiting_for_release_is_not_counted_twice():
+    import json
+    from tandem import budget, paths
+    run_dir = paths.runs_dir() / "20991231-000002-997-abcdef"
+    run_dir.mkdir(parents=True)
+    (run_dir / "meta.json").write_text(json.dumps({"status": "ok", "cost": 2.0}))
+    budget.reserve(os.getppid(), 100, 2.0, {"run_dir": str(run_dir)})
+    assert budget.reserved() == (0, 0.0)
+
+
+def test_reconcile_keeps_the_reservation_when_it_cannot_write(monkeypatch):
+    from tandem import budget, paths
+    run_dir = paths.runs_dir() / "20991231-000003-996-abcdef"
+    run_dir.mkdir(parents=True)
+    budget.reserve(454545, 10, 1.0, {"run_dir": str(run_dir)})
+    monkeypatch.setattr(budget, "_alive", lambda pid: False)
+    monkeypatch.setattr(budget.fileio, "atomic_write", lambda *a, **k: (_ for _ in ()).throw(OSError("full")))
+    budget.running()
+    assert (paths.current_dir() / "454545.json").exists()
+
+
+def test_running_without_reconcile_touches_nothing(monkeypatch):
+    from tandem import budget, paths
+    budget.reserve(464646, 10, 1.0, {})
+    monkeypatch.setattr(budget, "_alive", lambda pid: False)
+    assert budget.running(reconcile=False) == []
+    assert (paths.current_dir() / "464646.json").exists()

@@ -14,7 +14,7 @@ import os
 from datetime import datetime
 from pathlib import Path
 
-from tandem import paths
+from tandem import fileio, paths
 from tandem.catalog import ModelInfo
 from tandem.config import Config, Profile
 from tandem.selection import Choice
@@ -118,21 +118,36 @@ def release(pid: int) -> None:
         _entry(pid).unlink(missing_ok=True)
 
 
-def _reconcile(entry: dict) -> None:
-    """A delegation killed before it wrote its meta.json still spent: record its reservation as its cost."""
+def _finished(run_dir: str | None) -> bool:
+    """The run wrote its final record (a meta.json with a status): its spend is counted from there."""
+    if not run_dir:
+        return False
+    try:
+        return bool(json.loads((Path(run_dir) / "meta.json").read_text()).get("status"))
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def _reconcile(entry: dict) -> bool:
+    """A delegation killed before its final record still spent: record its reservation as its cost. False when that
+    record could not be written, so the reservation is kept."""
     run_dir = entry.get("run_dir")
-    if not run_dir or not Path(run_dir).is_dir() or (Path(run_dir) / "meta.json").exists():
-        return
+    if not run_dir or not Path(run_dir).is_dir() or _finished(run_dir):
+        return True
     meta = {key: entry.get(key) for key in ("mode", "profile", "model", "effort", "runner")}
     meta.update({"status": "interrupted", "tokens": {}, "cost": None, "unmetered": True,
                  "assumed_tokens": int(entry.get("reserved_tokens") or 0),
                  "assumed_cost": float(entry.get("reserved_cost") or 0.0)})
-    with contextlib.suppress(OSError):
-        (Path(run_dir) / "meta.json").write_text(json.dumps(meta, indent=2))
+    try:
+        fileio.atomic_write(Path(run_dir) / "meta.json", json.dumps(meta, indent=2))
+    except OSError:
+        return False
+    return True
 
 
-def running() -> list[dict]:
-    """Live delegations; entries of dead processes are removed."""
+def running(reconcile: bool = True) -> list[dict]:
+    """Live delegations; entries of dead processes are recorded as spent and removed (unless `reconcile` is False,
+    for a read that must change nothing)."""
     entries = []
     current = paths.current_dir()
     if not current.is_dir():
@@ -142,33 +157,36 @@ def running() -> list[dict]:
             data = json.loads(path.read_text())
             pid = int(data["pid"])
         except (FileNotFoundError, json.JSONDecodeError, KeyError, ValueError):
-            path.unlink(missing_ok=True)
+            if reconcile:
+                path.unlink(missing_ok=True)
             continue
         if _alive(pid):
             entries.append(data)
-        else:
-            _reconcile(data)
+        elif reconcile and _reconcile(data):
             path.unlink(missing_ok=True)
     return entries
 
 
-def reserved(exclude_pid: int | None = None) -> tuple[int, float]:
+def reserved(exclude_pid: int | None = None, entries: list[dict] | None = None) -> tuple[int, float]:
+    """What live delegations may still spend. A finished one waiting for its release is counted by its record."""
     tokens, cost = 0, 0.0
-    for entry in running():
-        if entry["pid"] == exclude_pid:
+    for entry in running() if entries is None else entries:
+        if entry["pid"] == exclude_pid or _finished(entry.get("run_dir")):
             continue
         tokens += int(entry.get("reserved_tokens", 0))
         cost += float(entry.get("reserved_cost", 0.0))
     return tokens, round(cost, 6)
 
 
-def check(config: Config, profile: Profile, choice: Choice, over_budget: bool) -> list[str]:
+def check(config: Config, profile: Profile, choice: Choice, over_budget: bool, reconcile: bool = True) -> list[str]:
     """Warnings to show; raises BudgetExceeded when today's spend, reservations and this worst case pass a budget."""
     warnings: list[str] = []
     if config.daily_budget is None and config.daily_token_budget is None:
         return warnings
+    # Live delegations first (dead ones become spend), then the spend: each run is counted once, as one or the other.
+    entries = running(reconcile=reconcile)
     spent_tokens, spent_cost, unknown = spent_today()
-    held_tokens, held_cost = reserved(exclude_pid=os.getpid())
+    held_tokens, held_cost = reserved(exclude_pid=os.getpid(), entries=entries)
     worst_tokens, worst_cost = worst_case(profile, choice.info)
     if worst_tokens is None:
         warnings.append(f"profile {profile.name} has no max_tokens: this delegation is not bounded by the daily budget")

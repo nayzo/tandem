@@ -93,14 +93,19 @@ def cost(month: bool) -> int:
     unknown = subscription = 0
     for meta in load_runs(prefix):
         tokens = total_tokens(meta.get("tokens") or {})
+        cost_value = meta.get("cost")
+        if meta.get("unmetered"):  # interrupted before reporting: the worst case counted by the budget
+            tokens += int(meta.get("assumed_tokens") or 0)
+            if meta.get("assumed_cost") is not None:
+                cost_value = (cost_value or 0.0) + float(meta["assumed_cost"])
         for table, key in ((by_model, meta.get("model", "?")), (by_profile, meta.get("profile", "?"))):
             table[key][0] += 1
             table[key][2] += tokens
-            if meta.get("cost") is not None:
-                table[key][1] += float(meta["cost"])
+            if cost_value is not None:
+                table[key][1] += float(cost_value)
         if meta.get("billing") == "subscription":
             subscription += 1
-        elif meta.get("cost") is None and tokens:
+        elif cost_value is None and tokens:
             unknown += 1
     period = "this month" if month else "today"
     total = sum(row[1] for row in by_model.values())

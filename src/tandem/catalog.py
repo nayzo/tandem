@@ -177,6 +177,11 @@ def _load_cached(identity: str) -> Catalog | None:
     return Catalog(models=models, fetched_at=float(data.get("fetched_at", 0)))
 
 
+def cached_catalog(config: Config) -> Catalog | None:
+    """The catalog on disk, fresh or not, without any network call (for a dry run)."""
+    return _load_cached(_identity(config))
+
+
 def load_catalog(config: Config, refresh: bool = False) -> Catalog:
     if config.provider.key_env and not config.api_key():
         raise ProviderAuthError(f"the environment variable {config.provider.key_env} is not set (see `tandem doctor`)")

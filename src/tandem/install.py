@@ -7,6 +7,7 @@ recorded in `<state dir>/installed.json`, so uninstall removes exactly that and 
 
 from __future__ import annotations
 
+import functools
 import json
 import re
 import os
@@ -203,6 +204,15 @@ def link_skill(record: dict) -> str:
     return f"skill linked: {target} -> {source}"
 
 
+def _transaction(func):
+    """Load, back up and write settings.json (and installed.json) under one lock: two changes at once lose nothing."""
+    @functools.wraps(func)
+    def wrapper(*args, **kwargs):
+        with fileio.locked(claude_dir() / "settings.json"):
+            return func(*args, **kwargs)
+    return wrapper
+
+
 def _load_settings() -> tuple[Path, dict | None, list[str]]:
     settings_file = claude_dir() / "settings.json"
     try:
@@ -244,6 +254,7 @@ def _set_statusline(settings: dict, record: dict) -> list[str]:
     return ["status line installed" + (" (your own line is kept above it)" if user_command else "")]
 
 
+@_transaction
 def install_statusline(record: dict) -> list[str]:
     settings_file, settings, messages = _load_settings()
     if settings is None:
@@ -257,6 +268,7 @@ def install_statusline(record: dict) -> list[str]:
     return messages
 
 
+@_transaction
 def refresh_statusline(root: Path) -> bool:
     """Point tandem's status line at this plugin version: the plugin folder changes with every update."""
     settings_file, settings, _ = _load_settings()
@@ -286,6 +298,7 @@ def _hardened(command: str) -> str | None:
     return f"{first} -P{rest}"
 
 
+@_transaction
 def harden_commands() -> bool:
     """Add -P to tandem's package-mode commands written by older versions (status line and hooks)."""
     settings_file, settings, _ = _load_settings()
@@ -343,6 +356,7 @@ def init_leftovers() -> list[str]:
     return found
 
 
+@_transaction
 def install_hooks(record: dict, statusline: bool = True) -> list[str]:
     """The status line (unless statusline=False) and the two economy hooks; never in plugin mode (the plugin has them)."""
     settings_file, settings, messages = _load_settings()
@@ -494,6 +508,7 @@ def init(preset: str | None, base_url: str | None, key_env: str | None, language
     return 0
 
 
+@_transaction
 def uninstall() -> int:
     record = _record()
     changes = record.get("hooks")

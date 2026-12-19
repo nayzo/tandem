@@ -115,3 +115,16 @@ def test_profiles_on_subscription_resolve_without_catalog(capsys):
     assert cli.main(["config", "show", "--profiles"]) == 0
     out = capsys.readouterr().out
     assert "gpt-5.2, effort high (codex, ChatGPT subscription)" in out  # the other profiles still use the catalog
+
+
+def test_cost_counts_the_assumed_amount_of_interrupted_runs(capsys):
+    import json
+    from tandem import paths
+    from datetime import datetime
+    run = paths.runs_dir() / (datetime.now().strftime("%Y%m%d-%H%M%S") + "-1-abcdef")
+    run.mkdir(parents=True)
+    (run / "meta.json").write_text(json.dumps({"status": "interrupted", "model": "m", "profile": "review", "tokens": {},
+                                               "cost": None, "unmetered": True, "assumed_tokens": 500, "assumed_cost": 1.5}))
+    assert cli.main(["cost"]) == 0
+    out = capsys.readouterr().out
+    assert "1.5000" in out and "500" in out

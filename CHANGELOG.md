@@ -4,14 +4,15 @@ Release notes with details: https://github.com/nayzo/tandem/releases
 
 ## 0.4.0
 
-- `tandem delegate --dry-run`: shows the provider, model, effort, files sent, access and budget, then stops without
-  sending, reserving or writing anything.
+- `tandem delegate --dry-run`: shows the provider, model, effort, files sent, access and budget, then stops. It sends
+  nothing, reserves nothing and writes nothing: it uses the catalog on disk (`tandem models sync` first if none).
 - Budget: a delegation killed before writing its record still counts its reserved worst case, and a delegation that
-  ends can no longer slip between the spend and the reservations read by another one starting.
+  ends is counted once, never zero or twice, while another one is starting. `tandem cost` shows that counted amount.
 - A session is resumed only in the account it was started in (a short fingerprint of the key or of the ChatGPT
-  account). Sessions started before 0.4 cannot be resumed.
+  account); refused when the ChatGPT account cannot be read. Sessions started before 0.4 cannot be resumed.
 - `~/.claude/settings.json`, the config and tandem's state files are written atomically, keep their permissions, and
-  two changes at once no longer lose one; two backups in the same second no longer overwrite each other.
+  two changes at once no longer lose one; a symbolic link (dotfiles) stays a link; two backups in the same second
+  no longer overwrite each other.
 - An unexpected failure prints one line instead of a traceback (`TANDEM_DEBUG=1` for the details).
 - `tandem config show` prints the memory, context and Codex values; `--profiles` resolves ChatGPT subscription profiles
   without the catalog.
