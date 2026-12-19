@@ -10,6 +10,7 @@ is swallowed and prints at most one short line.
 from __future__ import annotations
 
 import json
+import re
 import socket
 import subprocess
 import sys
@@ -59,6 +60,33 @@ def provider_reachable(base_url: str) -> bool | None:
     except OSError:
         pass
     return ok
+
+
+SLOW_EFFORTS = ("xhigh", "max")  # efforts shown in yellow: slow and expensive
+
+
+def _short_model(entry: dict) -> str:
+    """The model name without its provider prefix (openrouter/openai/gpt-5 -> gpt-5); the runner when unknown.
+
+    Not shortened further: the last word of `gpt-4o` or `claude-sonnet-4-5` would say nothing.
+    """
+    model = str(entry.get("model") or "").strip()
+    if not model or model == "?":
+        return str(entry.get("runner") or "run")
+    return model.rsplit("/", 1)[-1] or model
+
+
+def running_text(entries: list[dict]) -> str:
+    """`idle`, or the longest-running delegation as model·effort, then +N for the others."""
+    if not entries:
+        return "idle"
+    first = min(entries, key=lambda e: float(e.get("started") or 0))
+    text = _short_model(first)
+    effort = first.get("effort")
+    if effort:
+        text += f"·{effort}"
+    text = f"{YELLOW if effort in SLOW_EFFORTS else GREEN}{text}{RESET}"
+    return text + (f" +{len(entries) - 1}" if len(entries) > 1 else "")
 
 
 BUDGET_WARN = 0.8  # share of a daily budget from which the status line turns yellow
@@ -113,8 +141,7 @@ def statusline_text(data: dict) -> str:
         parts.append(f"{DIM}eco off until {eco.when(state.until)}{RESET}")
     else:
         parts.append(f"{DIM}eco auto{RESET}")
-    running = len(budget.running())
-    delegations = f"tandem {GREEN}{running} running{RESET}" if running else "tandem 0 running"
+    delegations = f"⇄ {running_text(budget.running())}"  # the whole line is tandem's: the arrow marks delegations
     delegations += f", {_runs_today()} today"
     spend = spend_text(config)
     if spend:

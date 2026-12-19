@@ -79,7 +79,7 @@ def test_statusline_wraps_user_line_and_records_rate(monkeypatch, capsys):
     hooks.statusline(["--wrap", "echo my own line"])
     out = capsys.readouterr().out.splitlines()
     assert out[0] == "my own line"
-    assert "5h" in out[1] and "tandem 0 running" in out[1]
+    assert "5h" in out[1] and "⇄ idle" in out[1]
     assert (paths.state_dir() / "claude-rate.json").is_file()
 
 
@@ -128,3 +128,29 @@ def test_statusline_token_budget(monkeypatch):
 def test_statusline_no_cost_part_without_runs(monkeypatch):
     monkeypatch.setattr(hooks, "provider_reachable", lambda url: None)
     assert "today" in _plain(hooks.statusline_text({})) and "$" not in _plain(hooks.statusline_text({}))
+
+
+def _strip(text):
+    import re
+    return re.sub(r"\x1b\[[0-9;]*m", "", text)
+
+
+def test_running_delegations_show_model_and_effort(monkeypatch):
+    from tandem import budget
+    import os
+    monkeypatch.setattr(budget, "_alive", lambda pid: True)
+    assert hooks.running_text([]) == "idle"
+    one = {"pid": 1, "model": "gpt-5.2-pro", "effort": "xhigh", "runner": "opencode", "started": 100}
+    assert _strip(hooks.running_text([one])) == "gpt-5.2-pro·xhigh"
+    two = {"pid": 2, "model": "gpt-5.2", "effort": "high", "runner": "opencode", "started": 50}
+    assert _strip(hooks.running_text([one, two])) == "gpt-5.2·high +1"  # the longest-running first
+    codex = {"pid": 3, "model": "?", "effort": "high", "runner": "codex", "started": 10}
+    assert _strip(hooks.running_text([codex])) == "codex·high"
+    old = {"pid": 4, "model": "openrouter/anthropic/some-model", "started": 5}  # reservations of older versions
+    assert _strip(hooks.running_text([old])) == "some-model"
+
+
+def test_slow_efforts_are_highlighted():
+    entry = {"pid": 1, "model": "gpt-5.2-pro", "effort": "max", "started": 1}
+    assert hooks.YELLOW in hooks.running_text([entry])
+    assert hooks.YELLOW not in hooks.running_text([{**entry, "effort": "high"}])

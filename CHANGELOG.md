@@ -2,6 +2,11 @@
 
 Release notes with details: https://github.com/nayzo/tandem/releases
 
+## 0.3.4
+
+- The status line names the running delegation: `⇄ gpt-5.2·xhigh +1` (model, effort in yellow when slow and
+  expensive, how many others) instead of `tandem 1 running`; `⇄ idle` when none.
+
 ## 0.3.3
 
 - `tandem memory audit`: broken `[[links]]`, stale project notes, close descriptions, lines copied from a CLAUDE.md

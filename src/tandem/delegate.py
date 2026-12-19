@@ -9,6 +9,7 @@ import argparse
 import json
 import os
 import sys
+import time
 from pathlib import Path
 
 from tandem import budget, paths, runner
@@ -133,7 +134,8 @@ def handle(args: argparse.Namespace) -> int:
             run_dir = runner.new_run_dir(title)
             worst_tokens, worst_cost = budget.worst_case(profile, choice.info)
             budget.reserve(os.getpid(), worst_tokens, worst_cost,
-                           {"run_dir": str(run_dir), "mode": args.mode, "profile": profile_name, "model": choice.model})
+                           {"run_dir": str(run_dir), "mode": args.mode, "profile": profile_name, "model": choice.model,
+                            "effort": choice.effort, "runner": runner_name, "started": time.time()})
     except (UsageError, ConfigError, SelectionError, ProviderAuthError) as exc:
         _err(str(exc))
         return USAGE
