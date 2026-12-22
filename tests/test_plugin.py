@@ -46,7 +46,7 @@ def manifest(name):
 
 
 def test_plugin_version_matches_package():
-    assert manifest("plugin.json")["version"] == tandem.__version__ == "0.4.1"
+    assert manifest("plugin.json")["version"] == tandem.__version__ == "0.4.2"
 
 
 def test_plugin_paths_exist():

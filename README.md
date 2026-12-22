@@ -109,8 +109,24 @@ tandem doctor                                            # checks OpenCode, the 
 The key file is private to you; you can export the variable in your shell instead.
 
 Use one install for Claude: with the plugin, do not also run `tandem init --hooks` (`tandem doctor` warns when both
-are there). The package alone in your terminal next to the plugin is fine. Before removing the plugin, run
-`tandem uninstall` to give your own status line back.
+are there). The package alone in your terminal next to the plugin is fine.
+
+### Uninstall
+
+Run `tandem uninstall` first (from Claude Code: `! tandem uninstall`): it gives your own status line back and removes
+what init installed. Then `/plugin uninstall tandem@tandem`, or `uv tool uninstall tandem-delegate` for the package.
+If you removed the plugin first, your status line still works: tandem's launcher runs your own line once the plugin
+is gone, and `tandem uninstall` from the package, or deleting `statusLine` in `~/.claude/settings.json`, cleans up.
+Your config (`~/.config/tandem/`) and run history (`~/.local/state/tandem/`) stay until you delete them.
+
+### Troubleshooting
+
+- **`needs Python 3.11 or newer`**: macOS ships an older `python3`. Install a recent one (`brew install python` or
+  `uv python install 3.13`), or point tandem at it with `TANDEM_PYTHON=/path/to/python3` in your shell profile.
+- **Provider unreachable (exit 3)**: a VPN or proxy in the way, or a wrong `base_url`; `tandem doctor` shows which.
+  Set `unreachable_hint` in `[provider]` to tell your team what to check.
+- **Windows**: use WSL. Native Windows is not supported (tandem relies on POSIX locks and signals).
+- **Nothing happens on `/tandem:*`**: run `tandem doctor`; with the plugin, restart Claude Code after an update.
 
 ### Status line and economy mode
 

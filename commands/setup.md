@@ -11,8 +11,9 @@ steps in order and stop at the first command that fails: report its message and 
 2. If it reports no config, ask the user, in one message:
    - the provider: a preset (`litellm`, `openrouter`, `openai`, `ollama`, `custom`) or `none` for Codex with a
      ChatGPT subscription only;
-   - for `litellm` and `custom`, the base URL; for every preset but `none`, the name of the environment variable that
-     holds the key (they put the key itself in `~/.config/tandem/.env` before you go on, created private with
+   - for `litellm` and `custom`, the base URL (for `ollama`, only if it is not `http://localhost:11434`); for
+     `litellm`, `openrouter`, `openai` and a `custom` provider that needs one, the name of the environment variable that
+     holds the key (a local Ollama needs none: drop `--key-env`) (they put the key itself in `~/.config/tandem/.env` before you go on, created private with
      `(umask 077 && mkdir -p ~/.config/tandem && touch ~/.config/tandem/.env)`: never ask for the key in the chat);
    - for `none`, the Codex model to use.
    Then run one of:

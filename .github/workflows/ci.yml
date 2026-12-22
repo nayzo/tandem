@@ -18,7 +18,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest]
-        python: ["3.11", "3.12", "3.13"]
+        python: ["3.11", "3.12", "3.13", "3.14"]
         include:
           # macOS runners are scarce: one Python version is enough to catch platform differences
           - os: macos-latest
@@ -35,4 +35,27 @@ jobs:
       - run: python -m pip install -e ".[dev]"
         timeout-minutes: 10
       - run: python -m pytest
+        timeout-minutes: 10
+
+  package:
+    # What users install: the built wheel, outside the checkout, and the plugin manifests.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        timeout-minutes: 5
+      - uses: actions/setup-python@v6
+        timeout-minutes: 10
+        with:
+          python-version: "3.13"
+      - run: python -m pip install build && python -m build
+        timeout-minutes: 10
+      - run: |
+          python -m venv /tmp/wheel && /tmp/wheel/bin/pip install dist/*.whl
+          cd /tmp && /tmp/wheel/bin/tandem --version
+        timeout-minutes: 10
+      - uses: actions/setup-node@v5
+        timeout-minutes: 10
+        with:
+          node-version: "22"
+      - run: npx --yes @anthropic-ai/claude-code plugin validate .
         timeout-minutes: 10
