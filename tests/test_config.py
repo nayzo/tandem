@@ -222,3 +222,9 @@ def test_env_file_names_are_remembered(monkeypatch):
     monkeypatch.delenv("TANDEM_T_OTHER", raising=False)
     config.load_env_file()
     assert {"TANDEM_T_KEY", "TANDEM_T_OTHER"} <= config.ENV_FILE_NAMES
+
+
+def test_base_url_with_credentials_rejected():
+    write_user_config('[provider]\nbase_url = "https://user:s3cret@gateway.example.test"\n')
+    with pytest.raises(ConfigError, match="key_env"):
+        load_config(None)

@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from importlib import resources
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from tandem import paths
 
@@ -445,11 +446,14 @@ def load_config(project_dir: Path | None) -> Config:
     if codex.auth not in CODEX_AUTH:
         raise ConfigError(f"runners.codex.auth must be one of {', '.join(CODEX_AUTH)}")
 
+    base_url = str(provider.get("base_url", "")).rstrip("/")
+    if "@" in urlsplit(base_url).netloc:
+        raise ConfigError("provider.base_url must not hold a user or password: put the key in the variable named by key_env")
     try:
         return Config(
             provider=Provider(
                 preset=str(provider.get("preset", "custom")),
-                base_url=str(provider.get("base_url", "")).rstrip("/"),
+                base_url=base_url,
                 key_env=provider.get("key_env") or None,
                 unreachable_hint=provider.get("unreachable_hint") or None,
             ),

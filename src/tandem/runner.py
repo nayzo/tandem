@@ -240,10 +240,11 @@ def run(req: RunRequest, run_dir: Path) -> RunResult:
         status = "ok"
         assert proc.stdout is not None
         for raw in proc.stdout:
-            raw = raw.strip()
+            # Redacted before anything shortens it: a key cut in half no longer matches and its start would leak.
+            raw = clean(raw.strip())
             if not raw:
                 continue
-            events.write(clean(raw) + "\n")
+            events.write(raw + "\n")
             try:
                 event = json.loads(raw)
             except json.JSONDecodeError:
@@ -260,7 +261,7 @@ def run(req: RunRequest, run_dir: Path) -> RunResult:
                 elif isinstance(update, Action):
                     log(update.line)
                 elif isinstance(update, Text) and update.text:
-                    texts.append(clean(update.text))
+                    texts.append(update.text)
                     log("answer: " + short(update.text, 100))
                 elif isinstance(update, Tokens):
                     metered = True
@@ -296,7 +297,7 @@ def run(req: RunRequest, run_dir: Path) -> RunResult:
         log("STOPPED: interrupted")
     except Exception as exc:  # noqa: BLE001 - every failure must still leave a readable run
         status = "error"
-        log(f"STOPPED: unexpected error ({type(exc).__name__}: {short(exc, 200)})")
+        log(f"STOPPED: unexpected error ({type(exc).__name__}: {short(clean(str(exc)), 200)})")
     finally:
         signal.alarm(0)
         signal.signal(signal.SIGALRM, previous_alarm)

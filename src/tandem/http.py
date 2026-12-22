@@ -29,10 +29,11 @@ def _request(url: str, key: str | None, body: dict[str, Any] | None, timeout: fl
         with urllib.request.urlopen(request, timeout=timeout) as response:
             return json.load(response)
     except urllib.error.HTTPError as exc:
-        detail = exc.read(300).decode(errors="replace").replace("\n", " ")
+        # Masked before the cut: a key cut in half no longer matches and its start would show.
+        detail = exc.read(65536).decode(errors="replace").replace("\n", " ")
         if key:
             detail = detail.replace(key, "***")
-        raise HttpError(exc.code, detail) from None
+        raise HttpError(exc.code, detail[:300]) from None
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
         raise Unreachable(str(getattr(exc, "reason", exc))) from None
     except json.JSONDecodeError:

@@ -15,6 +15,13 @@ if mode == "leak":
     emit({"type": "step_start", "sessionID": "ses_leak", "part": {"echo": key}})
     emit({"type": "text", "sessionID": "ses_leak", "part": {"text": "the key is " + key}})
     sys.exit(0)
+if mode == "leak-cut":
+    key = os.environ.get("TANDEM_TEST_KEY", "")
+    emit({"type": "step_start", "sessionID": "ses_leak"})
+    # the key straddles the cuts of the live log: 100 characters for answers, 140 for tool targets
+    emit({"type": "tool_use", "sessionID": "ses_leak", "part": {"tool": "read", "state": {"status": "completed", "input": {"filePath": "/" + "a" * 125 + key}}}})
+    emit({"type": "text", "sessionID": "ses_leak", "part": {"text": "x" * 85 + key}})
+    sys.exit(0)
 if mode == "error":
     print("boom", file=sys.stderr); sys.exit(3)
 emit({"type": "step_start", "sessionID": "ses_fake"})
