@@ -161,3 +161,16 @@ def test_memory_command_never_edits_without_approval():
     text = (ROOT / "commands" / "memory.md").read_text()
     assert "tandem memory audit" in text and "--mode review" in text
     assert "approval" in text.lower() and "backup" in text.lower()
+
+
+def test_frontmatter_values_parse_as_strict_yaml():
+    """GitHub and strict YAML parsers read `: ` or ` #` in an unquoted value as a new key or a comment."""
+    root = Path(__file__).resolve().parent.parent
+    for path in [root / "src/tandem/assets/skills/tandem/SKILL.md", *sorted((root / "commands").glob("*.md"))]:
+        text = path.read_text()
+        assert text.startswith("---\n"), path
+        for line in text.split("---\n")[1].splitlines():
+            key, _, value = line.partition(": ")
+            value = value.strip()
+            if value and value[0] not in "\"'":
+                assert ": " not in value and " #" not in value, f"{path.name}: {key}"

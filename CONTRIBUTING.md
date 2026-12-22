@@ -21,7 +21,8 @@ Python 3.11+ on macOS or Linux (WSL on Windows). tandem has no runtime dependenc
   A change that touches what is sent to a provider, written to disk or added to `~/.claude/settings.json` needs a
   test for it.
 - Keep the docs true: README, `docs/` and `CHANGELOG.md` change with the code they describe.
-- No personal paths, company names or private hosts in the repository; examples use `example.test`.
+- No personal paths, company names or private hosts in the repository; examples use reserved domains (`example.test`,
+  `example.com`).
 - Plugin changes: `claude plugin validate .` passes, and `.claude-plugin/plugin.json` keeps the version of
   `src/tandem/__init__.py`.
 
