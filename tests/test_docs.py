@@ -8,7 +8,7 @@ from tandem import paths
 from tandem.config import load_config
 
 ROOT = Path(__file__).resolve().parent.parent
-TEXT = {".py", ".md", ".toml", ".yml", ".yaml", ".txt", ".cfg", ""}
+TEXT = {".py", ".md", ".toml", ".yml", ".yaml", ".txt", ".cfg", ".json", ".svg", ".sh", ""}
 SKIP = {".git", ".venv", "__pycache__", ".pytest_cache", "dist", "build"}
 
 

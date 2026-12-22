@@ -74,7 +74,7 @@ def test_similar_descriptions_flag_duplicates(tmp_path):
     index = make(tmp_path, "- [A](a.md) : h\n- [B](b.md) : h\n- [C](c.md) : h\n",
                  {"a.md": note("a", "Read before opening a PR or declaring it reviewed", "x"),
                   "b.md": note("b", "Read before opening a PR or declaring an implementation reviewed", "y"),
-                  "c.md": note("c", "Twipe reader integration evidence", "z")})
+                  "c.md": note("c", "Payment provider integration evidence", "z")})
     report = memory.check(index, MemorySettings())
     assert report.similar == [("a.md", "b.md")]
 
