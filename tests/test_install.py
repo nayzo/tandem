@@ -1,4 +1,5 @@
 import json
+import shutil
 import time
 from pathlib import Path
 
@@ -199,7 +200,8 @@ def test_plugin_mode_init_links_no_skill_and_adds_no_hook(provider, isolated_hom
     assert not (Path(isolated_home) / ".claude/skills/tandem").exists()
     data = settings_data(isolated_home)
     assert "hooks" not in data or not data["hooks"]
-    assert "'" + str(plugin / "bin/tandem") + "' hook statusline" in data["statusLine"]["command"]
+    assert data["statusLine"]["command"].startswith(launcher_word() + " hook statusline")
+    assert str(plugin / "bin/tandem") in install.launcher_path().read_text()
     assert "plugin" in capsys.readouterr().out
 
 
@@ -216,15 +218,50 @@ def write_settings(home, data):
     return path
 
 
-def test_refresh_rewrites_old_plugin_path_keeps_wrap(isolated_home, plugin):
+def launcher_word():
+    import shlex
+    return shlex.quote(str(install.launcher_path()))
+
+
+def test_refresh_moves_an_old_plugin_path_to_the_launcher_keeps_wrap(isolated_home, plugin):
     old = "'/x/plugins cache/tandem/0.2.9/bin/tandem' hook statusline --wrap 'python3 /h/mine.py'"
     path = write_settings(isolated_home, {"statusLine": {"type": "command", "command": old, "refreshInterval": 15}})
     assert install.refresh_statusline(plugin) is True
     line = settings_data(isolated_home)["statusLine"]
-    assert line["command"] == f"'{plugin}/bin/tandem' hook statusline --wrap 'python3 /h/mine.py'"
+    assert line["command"] == f"{launcher_word()} hook statusline --wrap 'python3 /h/mine.py'"
     assert line["refreshInterval"] == 15
+    assert str(plugin / "bin/tandem") in install.launcher_path().read_text()
     assert list(path.parent.glob("settings.json.bak.*"))
     assert install.refresh_statusline(plugin) is False
+
+
+def test_a_plugin_update_only_retargets_the_launcher(isolated_home, plugin, tmp_path):
+    write_settings(isolated_home, {"statusLine": {"type": "command", "command": "'/old/bin/tandem' hook statusline"}})
+    install.refresh_statusline(plugin)
+    before = settings_data(isolated_home)
+    newer = tmp_path / "plugins cache" / "tandem" / "0.3.1"
+    (newer / "bin").mkdir(parents=True)
+    (newer / "bin" / "tandem").write_text("#!/bin/sh\n")
+    assert install.refresh_statusline(newer) is True
+    assert settings_data(isolated_home) == before  # settings.json is not rewritten on every update
+    assert str(newer / "bin/tandem") in install.launcher_path().read_text()
+
+
+def test_the_launcher_runs_the_plugin_then_the_user_line_once_the_plugin_is_gone(isolated_home, plugin):
+    import subprocess
+    tandem = plugin / "bin" / "tandem"
+    tandem.write_text("#!/bin/sh\necho from-plugin\n")
+    tandem.chmod(0o755)
+    write_settings(isolated_home, {"statusLine": {"type": "command", "command": "'/old/bin/tandem' hook statusline --wrap 'cat >/dev/null; echo mine'"}})
+    install.refresh_statusline(plugin)
+    command = settings_data(isolated_home)["statusLine"]["command"]
+
+    def status_line():
+        return subprocess.run(["sh", "-c", command], input="{}", capture_output=True, text=True).stdout.strip()
+
+    assert status_line() == "from-plugin"
+    shutil.rmtree(plugin)  # /plugin uninstall: tandem gets no chance to restore the user's line
+    assert status_line() == "mine"
 
 
 def test_refresh_leaves_foreign_statusline(isolated_home, plugin):
@@ -254,7 +291,8 @@ def test_session_start_refreshes_in_plugin_mode(isolated_home, plugin, monkeypat
     assert hooks.session_start() == 0
     lines = capsys.readouterr().out.strip().splitlines()
     assert len(lines) == 1 and json.loads(lines[0])["systemMessage"]
-    assert str(plugin) in settings_data(isolated_home)["statusLine"]["command"]
+    assert settings_data(isolated_home)["statusLine"]["command"].startswith(launcher_word())
+    assert str(plugin) in install.launcher_path().read_text()
 
 
 def test_package_hook_commands_ignore_the_current_directory(monkeypatch):
@@ -289,7 +327,7 @@ def test_refresh_with_hook_in_the_plugin_path(isolated_home, monkeypatch, tmp_pa
     old = "'/x/my hook plugins/tandem/0.3.0/bin/tandem' hook statusline --wrap 'python3 m.py'"
     write_settings(isolated_home, {"statusLine": {"type": "command", "command": old}})
     assert install.refresh_statusline(root) is True
-    assert settings_data(isolated_home)["statusLine"]["command"] == f"'{root}/bin/tandem' hook statusline --wrap 'python3 m.py'"
+    assert settings_data(isolated_home)["statusLine"]["command"] == f"{launcher_word()} hook statusline --wrap 'python3 m.py'"
 
 
 def test_init_relinks_a_dangling_legacy_skill_link(provider, isolated_home, monkeypatch, tmp_path):
@@ -356,9 +394,19 @@ def test_uninstall_keeps_a_personal_command_mentioning_tandem_hook(provider, iso
 def test_statusline_setup_refreshes_an_old_plugin_path(provider, isolated_home, plugin):
     write_settings(isolated_home, {"statusLine": {"type": "command", "command": "'/old/bin/tandem' hook statusline"}})
     assert run_init("--statusline") == 0
-    assert str(plugin) in settings_data(isolated_home)["statusLine"]["command"]
+    assert settings_data(isolated_home)["statusLine"]["command"].startswith(launcher_word())
+    assert str(plugin) in install.launcher_path().read_text()
 
 
 def test_claude_config_dir_is_honoured(monkeypatch, tmp_path):
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "profile"))
     assert install.claude_dir() == tmp_path / "profile"
+
+
+def test_uninstall_removes_the_launcher_with_the_status_line(provider, isolated_home, plugin):
+    write_settings(isolated_home, {"statusLine": {"type": "command", "command": "echo mine"}})
+    assert run_init("--statusline") == 0
+    assert install.launcher_path().exists()
+    install.uninstall()
+    assert settings_data(isolated_home)["statusLine"]["command"] == "echo mine"
+    assert not install.launcher_path().exists()

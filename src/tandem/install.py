@@ -108,10 +108,46 @@ def plugin_root() -> Path | None:
     return None
 
 
+LAUNCHER = """#!/bin/sh
+# Written by tandem for Claude Code's status line. It runs the installed plugin version, and once the plugin is gone
+# (removed with /plugin, which gives tandem no chance to clean up) the user's own status line that tandem wrapped.
+target={target}
+[ -x "$target" ] && exec "$target" "$@"
+[ "$1" = hook ] && [ "$2" = statusline ] && [ "$3" = --wrap ] && [ -n "$4" ] && exec sh -c "$4"
+exit 0
+"""
+
+
+def launcher_path() -> Path:
+    """The status line's program at a fixed path: the plugin folder changes with every version."""
+    return paths.state_dir() / "bin" / "tandem"
+
+
+def _write_launcher(root: Path) -> bool:
+    """Point the launcher at this plugin version; True when it changed."""
+    launcher = launcher_path()
+    content = LAUNCHER.format(target=shlex.quote(str(root / "bin" / "tandem")))
+    try:
+        if launcher.read_text() == content:
+            return False
+    except OSError:
+        pass
+    launcher.parent.mkdir(parents=True, exist_ok=True)
+    fileio.atomic_write(launcher, content)
+    launcher.chmod(0o755)
+    return True
+
+
 def hook_command(name: str, wrap: str | None = None) -> str:
     root = plugin_root()
-    # -P: never import a `tandem` from the directory the hook runs in (the user's project).
-    program = f"{shlex.quote(str(root / 'bin' / 'tandem'))}" if root else f"{shlex.quote(sys.executable)} -P -m tandem"
+    if root and name == "statusline":
+        _write_launcher(root)
+        program = shlex.quote(str(launcher_path()))
+    elif root:
+        program = shlex.quote(str(root / "bin" / "tandem"))
+    else:
+        # -P: never import a `tandem` from the directory the hook runs in (the user's project).
+        program = f"{shlex.quote(sys.executable)} -P -m tandem"
     command = f"{program} hook {name}"
     return command + (f" --wrap {shlex.quote(wrap)}" if wrap else "")
 
@@ -270,7 +306,7 @@ def install_statusline(record: dict) -> list[str]:
 
 @_transaction
 def refresh_statusline(root: Path) -> bool:
-    """Point tandem's status line at this plugin version: the plugin folder changes with every update."""
+    """Point tandem's status line at this plugin version, through the launcher: the plugin folder changes with every update."""
     settings_file, settings, _ = _load_settings()
     if not settings:
         return False
@@ -280,11 +316,14 @@ def refresh_statusline(root: Path) -> bool:
         return False
     first, rest = _first_word(command)
     program = (_words(first) or [""])[0]
-    current = str(root / "bin" / "tandem")
-    if not program.endswith("/bin/tandem") or program == current:
+    if not program.endswith("/bin/tandem"):
         return False
+    changed = _write_launcher(root)
+    launcher = str(launcher_path())
+    if program == launcher:
+        return changed
     _backup(settings_file)
-    status["command"] = shlex.quote(current) + rest
+    status["command"] = shlex.quote(launcher) + rest
     _write_settings(settings_file, settings)
     return True
 
@@ -549,6 +588,9 @@ def uninstall() -> int:
         if settings.get("hooks") == {}:
             del settings["hooks"]
         _write_settings(settings_file, settings)
+    current = str((settings or {}).get("statusLine", {}).get("command", "")) if isinstance(settings, dict) else ""
+    if not current.startswith(shlex.quote(str(launcher_path()))):
+        launcher_path().unlink(missing_ok=True)
     (paths.state_dir() / "installed.json").unlink(missing_ok=True)
     print(f"kept your config ({user_config_file()}) and run history ({paths.runs_dir()}): delete them by hand if you want")
     return 0
