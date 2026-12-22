@@ -141,13 +141,13 @@ def test_running_delegations_show_model_and_effort(monkeypatch):
     monkeypatch.setattr(budget, "_alive", lambda pid: True)
     assert hooks.running_text([]) == "idle"
     one = {"pid": 1, "model": "gpt-5.2-pro", "effort": "xhigh", "runner": "opencode", "started": 100}
-    assert _strip(hooks.running_text([one])) == "gpt-5.2-pro·xhigh"
+    assert _strip(hooks.running_text([one])) == "gpt-5.2-pro·xhigh (1)"
     two = {"pid": 2, "model": "gpt-5.2", "effort": "high", "runner": "opencode", "started": 50}
-    assert _strip(hooks.running_text([one, two])) == "gpt-5.2·high +1"  # the longest-running first
+    assert _strip(hooks.running_text([one, two])) == "gpt-5.2·high (2)"  # the longest-running first, then how many run in all
     codex = {"pid": 3, "model": "?", "effort": "high", "runner": "codex", "started": 10}
-    assert _strip(hooks.running_text([codex])) == "codex·high"
+    assert _strip(hooks.running_text([codex])) == "codex·high (1)"
     old = {"pid": 4, "model": "openrouter/anthropic/some-model", "started": 5}  # reservations of older versions
-    assert _strip(hooks.running_text([old])) == "some-model"
+    assert _strip(hooks.running_text([old])) == "some-model (1)"
 
 
 def test_slow_efforts_are_highlighted():

@@ -2,6 +2,11 @@
 
 Release notes with details: https://github.com/nayzo/tandem/releases
 
+## 0.4.1
+
+- The status line counts every running delegation: `⇄ gpt-5.2·xhigh (2)`, and `(1)` when only one runs, instead of
+  `+1` for the others.
+
 ## 0.4.0
 
 - `tandem delegate --dry-run`: shows the provider, model, effort, files sent, access and budget, then stops. It sends

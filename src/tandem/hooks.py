@@ -77,7 +77,7 @@ def _short_model(entry: dict) -> str:
 
 
 def running_text(entries: list[dict]) -> str:
-    """`idle`, or the longest-running delegation as model·effort, then +N for the others."""
+    """`idle`, or the longest-running delegation as model·effort, then (N) for how many run in all."""
     if not entries:
         return "idle"
     first = min(entries, key=lambda e: float(e.get("started") or 0))
@@ -86,7 +86,7 @@ def running_text(entries: list[dict]) -> str:
     if effort:
         text += f"·{effort}"
     text = f"{YELLOW if effort in SLOW_EFFORTS else GREEN}{text}{RESET}"
-    return text + (f" +{len(entries) - 1}" if len(entries) > 1 else "")
+    return f"{text} ({len(entries)})"
 
 
 BUDGET_WARN = 0.8  # share of a daily budget from which the status line turns yellow

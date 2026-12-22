@@ -115,8 +115,8 @@ are there). The package alone in your terminal next to the plugin is fine. Befor
 ### Status line and economy mode
 
 `tandem init --hooks` (package) or `/tandem:setup` (plugin) installs the status line. The status line shows Claude's quota (5 hours
-and week, with the reset time), the economy mode, running delegations (`⇄ gpt-5.2·xhigh +1`: the model and effort of the
-longest-running one, yellow for `xhigh` and `max`, then how many others; `⇄ idle` when none), and today's estimated spend against your daily
+and week, with the reset time), the economy mode, running delegations (`⇄ gpt-5.2·xhigh (2)`: the model and effort of the
+longest-running one, yellow for `xhigh` and `max`, then how many run in all; `⇄ idle` when none), and today's estimated spend against your daily
 budget (`$0.42/5.00 today`, yellow from 80 %, red past it). Economy mode turns on by itself at 75 % of the 5-hour
 window or 85 % of the week; change the thresholds in `[eco]` or with `tandem configure`. `tandem uninstall` removes exactly what init installed.
 
