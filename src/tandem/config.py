@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import fnmatch
 import os
 import re
 import subprocess
@@ -229,7 +230,17 @@ def project_name(project_dir: Path) -> str:
     return root.name
 
 
-SECRET_NAME = re.compile(r"(^|/)(\.env[^/]*|[^/]*\.(pem|key|p12|pfx)|id_rsa[^/]*|id_ed25519[^/]*|credentials[^/]*|auth\.json)$", re.I)
+# File names that hold secrets. The same globs refuse shell commands naming them (permissions) and the repository files
+# tandem reads itself before any runner permission applies (repo_file).
+SECRET_PATTERNS = (
+    "*.env*", "*.pem*", "*.key*", "*.p12*", "*.pfx*", "*auth.json*", "*.auth0*", "*.ssh*", "*.aws*",
+    "*credentials*", "*id_rsa*", "*id_ed25519*", "*secrets*",
+)
+
+
+def looks_secret(path: Path) -> bool:
+    text = str(path).lower()
+    return any(fnmatch.fnmatchcase(text, pattern) for pattern in SECRET_PATTERNS)
 
 
 def repo_file(path: Path, project_dir: Path) -> tuple[Path | None, str | None]:
@@ -246,7 +257,8 @@ def repo_file(path: Path, project_dir: Path) -> tuple[Path | None, str | None]:
         return None, f"ignored {path.name}: it points outside the repository ({target})"
     if any(".git" in target.relative_to(root).parts for root in roots if target.is_relative_to(root)):
         return None, f"ignored {path.name}: it points into .git"
-    if SECRET_NAME.search(str(target)):
+    inside = next(target.relative_to(root) for root in roots if target.is_relative_to(root))
+    if looks_secret(inside):  # the path inside the repository: the repository's own name must not count
         return None, f"ignored {path.name}: its target looks like a secret"
     return target, None
 

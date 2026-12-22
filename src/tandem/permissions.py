@@ -12,12 +12,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from tandem.config import PermissionSettings
+from tandem.config import SECRET_PATTERNS, PermissionSettings
 
-SECRET_PATTERNS = (
-    "*.env*", "*.pem*", "*.key*", "*.p12*", "*.pfx*", "*auth.json*", "*.auth0*", "*.ssh*", "*.aws*",
-    "*credentials*", "*id_rsa*", "*id_ed25519*", "*secrets*",
-)
 
 READ_RULES = {
     "*": "allow",

@@ -2,6 +2,8 @@ import re
 import subprocess
 from pathlib import Path
 
+import pytest
+
 from tandem.context import attachments, is_linked_worktree
 from tandem.prompts import preamble
 
@@ -113,3 +115,27 @@ def test_non_utf8_context_is_read_with_a_warning(tmp_path):
     (path / ".tandem" / "context.md").write_bytes(b"caf\xe9 rules")
     text, warnings = project_context(path)
     assert "caf" in text and any("UTF-8" in w for w in warnings)
+
+
+@pytest.mark.parametrize("target", ["config/production.env", "config/app.secrets.json", "deploy/.aws/config", "keys/server.key"])
+def test_links_to_secrets_inside_the_repository_are_never_read(tmp_path, target):
+    """The same names OpenCode's permissions refuse: tandem reads these files itself, before those permissions apply."""
+    from tandem.config import project_context
+    path = repo(tmp_path)
+    secret = path / target
+    secret.parent.mkdir(parents=True, exist_ok=True)
+    secret.write_text("sk-inside")
+    (path / ".tandem").mkdir()
+    (path / ".tandem/context.md").symlink_to(secret)
+    (path / "AGENTS.md").symlink_to(secret)
+    text, warnings = project_context(path)
+    assert "sk-inside" not in text and warnings
+    files, warnings = attachments(path, [])
+    assert files == [] and "secret" in warnings[0]
+
+
+def test_a_repository_whose_name_looks_secret_still_gets_its_files(tmp_path):
+    (tmp_path / "secrets-vault").mkdir()
+    path = repo(tmp_path / "secrets-vault")
+    (path / "AGENTS.md").write_text("rules")
+    assert attachments(path, [])[0] == [(path / "AGENTS.md").resolve()]
