@@ -153,6 +153,13 @@ def run(config: Config, probe_model: str | None = None, project_dir: Path | None
         print(f"  {exc}")
         problems += 1
 
+    if config.daily_budget is not None or config.daily_token_budget is not None:
+        unbounded = [name for name, profile in config.profiles.items() if profile.max_tokens is None]
+        if unbounded:
+            _section("Budget")
+            kind = "refused under the hard budget" if config.hard_daily_budget else "not bounded by the daily budget"
+            print(f"  {', '.join(unbounded)}: no max_tokens, their delegations are {kind}")
+            problems += 1 if config.hard_daily_budget else 0
     if catalog is not None:
         _section("Profiles")
         for name in config.profiles:

@@ -200,6 +200,9 @@ def check(config: Config, profile: Profile, choice: Choice, over_budget: bool, r
     held_tokens, held_cost = reserved(exclude_pid=os.getpid(), entries=entries, counted=counted)
     worst_tokens, worst_cost = worst_case(profile, choice.info)
     if worst_tokens is None:
+        if config.hard_daily_budget:
+            raise BudgetExceeded(f"profile {profile.name} has no max_tokens: a hard budget needs every delegation bounded "
+                                 f"(set max_tokens in [profiles.{profile.name}])")
         warnings.append(f"profile {profile.name} has no max_tokens: this delegation is not bounded by the daily budget")
     problems = []
     if config.daily_token_budget is not None:

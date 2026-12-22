@@ -161,3 +161,11 @@ def test_doctor_quiet_with_plugin_only(offline, capsys, isolated_home):
     doctor.run(cfg())
     out = capsys.readouterr().out
     assert "Claude Code plugin" in out and "installed twice" not in out
+
+
+def test_doctor_flags_unbounded_profiles_under_a_budget(offline, capsys):
+    base = '[provider]\npreset = "litellm"\nbase_url = "https://gateway.example.test"\n[profiles.review]\nmodel = "vendor-6.2-pro"\n'
+    doctor.run(cfg(base + '[budget]\ndaily = 5.0\n'))
+    assert "review" in capsys.readouterr().out.split("no max_tokens")[0].splitlines()[-1]
+    assert doctor.run(cfg(base + '[budget]\ndaily = 5.0\nhard = true\n')) == 1
+    assert "no max_tokens" in capsys.readouterr().out

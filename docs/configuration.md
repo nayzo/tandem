@@ -83,11 +83,13 @@ A profile whose `effort` is not in `efforts` is a configuration error.
 | --- | --- |
 | `daily` | estimated cost per day (catalog prices times tokens reported by OpenCode) |
 | `daily_tokens` | tokens per day; the only limit that applies to models with unknown prices |
-| `hard` | `true`: `--over-budget` is refused |
+| `hard` | `true`: `--over-budget` is refused, and so is a profile without `max_tokens` |
 
 Before a delegation starts, tandem adds today's spend, the worst case of the delegations still running and its own
 worst case (`max_tokens` at the output price). Above a budget it refuses, unless `--over-budget` is passed and the
-budget is not hard. A profile without `max_tokens` is not bounded: tandem warns.
+budget is not hard. A profile without `max_tokens` reserves nothing, so the budget only stops the delegations after it:
+tandem warns, `tandem doctor` lists those profiles, and a hard budget refuses them. Long reviews can read millions of
+(mostly cached) tokens: set `max_tokens` from what your own runs use (`tandem cost`), not too low, or they stop halfway.
 
 ### `[profiles.<name>]`
 

@@ -223,3 +223,13 @@ def test_a_dead_run_whose_record_cannot_be_written_stays_counted(monkeypatch):
     monkeypatch.setattr(budget, "_alive", lambda pid: False)
     monkeypatch.setattr(budget.fileio, "atomic_write", lambda *a, **k: (_ for _ in ()).throw(OSError("full")))
     assert budget.reserved() == (10, 1.0)
+
+
+def test_a_hard_budget_refuses_a_profile_without_max_tokens():
+    """Without max_tokens the reservation is zero: a hard budget could only notice the spend once it is done."""
+    cfg = config('[budget]\ndaily = 5.0\nhard = true\n[profiles.review]\nfamily = "pro"\n')
+    choice = Choice(PRO.id, "high", "selector", PRO)
+    with pytest.raises(BudgetExceeded, match="max_tokens"):
+        check(cfg, cfg.profiles["review"], choice, over_budget=False)
+    soft = config('[budget]\ndaily = 5.0\n[profiles.review]\nfamily = "pro"\n')
+    assert any("max_tokens" in w for w in check(soft, soft.profiles["review"], choice, over_budget=False))
