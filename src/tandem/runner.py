@@ -162,6 +162,16 @@ def _feed(pipe, text: str) -> None:
         pass
 
 
+def _cleaned(value: object, clean) -> object:
+    if isinstance(value, str):
+        return clean(value)
+    if isinstance(value, dict):
+        return {key: _cleaned(item, clean) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_cleaned(item, clean) for item in value]
+    return value
+
+
 def prompt_of(req: RunRequest) -> str:
     parts = [preamble(req.mode, req.config.report_language)]
     if req.project_context:
@@ -249,6 +259,7 @@ def run(req: RunRequest, run_dir: Path) -> RunResult:
                 event = json.loads(raw)
             except json.JSONDecodeError:
                 continue
+            event = _cleaned(event, clean)  # a key written with JSON escapes only appears once decoded
             updates = adapter.parse(event) if isinstance(event, dict) else None
             if updates is None:
                 continue
@@ -261,7 +272,7 @@ def run(req: RunRequest, run_dir: Path) -> RunResult:
                 elif isinstance(update, Action):
                     log(update.line)
                 elif isinstance(update, Text) and update.text:
-                    texts.append(update.text)
+                    texts.append(clean(update.text))
                     log("answer: " + short(update.text, 100))
                 elif isinstance(update, Tokens):
                     metered = True

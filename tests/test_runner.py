@@ -112,6 +112,21 @@ def test_no_part_of_the_key_survives_the_cuts_of_the_live_log(fake, tmp_path, mo
     assert prefix not in capsys.readouterr().out
 
 
+def test_a_key_escaped_in_the_json_is_masked_once_decoded(fake, tmp_path, monkeypatch, capsys):
+    from tandem import paths
+    secret = "sk-sentinel-escaped-4242"
+    monkeypatch.setenv("TANDEM_TEST_KEY", secret)
+    monkeypatch.setenv("FAKE_OPENCODE", "leak-escaped")
+    cfg = paths.config_dir() / "config.toml"
+    cfg.parent.mkdir(parents=True, exist_ok=True)
+    cfg.write_text('[provider]\nbase_url = "https://gateway.example.test"\nkey_env = "TANDEM_TEST_KEY"\n')
+    run_dir = runner.new_run_dir("t")
+    runner.run(request(tmp_path, config=load_config(None)), run_dir)
+    for path in run_dir.iterdir():
+        assert secret not in path.read_text(), path.name
+    assert secret not in capsys.readouterr().out
+
+
 def test_review_runs_with_read_only_git_env(fake, tmp_path, monkeypatch):
     monkeypatch.setenv("FAKE_OPENCODE", "ok")
     seen = {}

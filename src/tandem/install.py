@@ -20,7 +20,7 @@ from pathlib import Path
 
 from tandem import fileio, paths
 from tandem.catalog import Catalog, ProviderAuthError, ProviderUnreachable, fetch_catalog
-from tandem.config import PRESETS, Provider, load_config, user_config_file
+from tandem.config import PRESETS, ConfigError, Provider, check_base_url, load_config, user_config_file
 from tandem.detect import describe_lines, detect
 
 PRESET_DEFAULTS = {
@@ -109,8 +109,9 @@ def plugin_root() -> Path | None:
 
 
 LAUNCHER = """#!/bin/sh
-# Written by tandem for Claude Code's status line. It runs the installed plugin version, and once the plugin is gone
-# (removed with /plugin, which gives tandem no chance to clean up) the user's own status line that tandem wrapped.
+# Written by tandem for Claude Code's status line.
+# It runs the installed plugin version, and once the plugin is gone (removed with /plugin, which gives tandem no
+# chance to clean up) the user's own status line that tandem wrapped.
 target={target}
 [ -x "$target" ] && exec "$target" "$@"
 [ "$1" = hook ] && [ "$2" = statusline ] && [ "$3" = --wrap ] && [ -n "$4" ] && exec sh -c "$4"
@@ -123,10 +124,28 @@ def launcher_path() -> Path:
     return paths.state_dir() / "bin" / "tandem"
 
 
+LAUNCHER_MARK = "# Written by tandem for Claude Code's status line."
+
+
+def _launcher_is_ours() -> bool:
+    """Absent, or a regular file tandem wrote: anything else at that path is never replaced nor removed."""
+    launcher = launcher_path()
+    if launcher.is_symlink():
+        return False
+    try:
+        return LAUNCHER_MARK in launcher.read_text().splitlines()[:2]
+    except FileNotFoundError:
+        return True
+    except (OSError, UnicodeDecodeError):
+        return False
+
+
 def _write_launcher(root: Path) -> bool:
     """Point the launcher at this plugin version; True when it changed."""
     launcher = launcher_path()
     content = LAUNCHER.format(target=shlex.quote(str(root / "bin" / "tandem")))
+    if not _launcher_is_ours():
+        return False
     try:
         if launcher.read_text() == content:
             return False
@@ -140,7 +159,7 @@ def _write_launcher(root: Path) -> bool:
 
 def hook_command(name: str, wrap: str | None = None) -> str:
     root = plugin_root()
-    if root and name == "statusline":
+    if root and name == "statusline" and _launcher_is_ours():
         _write_launcher(root)
         program = shlex.quote(str(launcher_path()))
     elif root:
@@ -316,7 +335,7 @@ def refresh_statusline(root: Path) -> bool:
         return False
     first, rest = _first_word(command)
     program = (_words(first) or [""])[0]
-    if not program.endswith("/bin/tandem"):
+    if not program.endswith("/bin/tandem") or not _launcher_is_ours():
         return False
     changed = _write_launcher(root)
     launcher = str(launcher_path())
@@ -498,6 +517,11 @@ def init(preset: str | None, base_url: str | None, key_env: str | None, language
             if not base_url:
                 print("tandem: --base-url is required for this preset", file=sys.stderr)
                 return 2
+            try:
+                check_base_url(base_url)
+            except ConfigError as exc:
+                print(f"tandem: {exc}", file=sys.stderr)
+                return 2
             provider = Provider(preset, base_url, key_env or None, hint)
             key = None
             if key_env:
@@ -589,7 +613,7 @@ def uninstall() -> int:
             del settings["hooks"]
         _write_settings(settings_file, settings)
     current = str((settings or {}).get("statusLine", {}).get("command", "")) if isinstance(settings, dict) else ""
-    if not current.startswith(shlex.quote(str(launcher_path()))):
+    if not current.startswith(shlex.quote(str(launcher_path()))) and _launcher_is_ours():
         launcher_path().unlink(missing_ok=True)
     (paths.state_dir() / "installed.json").unlink(missing_ok=True)
     print(f"kept your config ({user_config_file()}) and run history ({paths.runs_dir()}): delete them by hand if you want")

@@ -205,8 +205,10 @@ Maps a checkout path to a project name for the overlays: `"~/code/my-service" = 
 ## Plugin
 
 The Claude Code plugin reads the same files: nothing in this page changes. It lives in Claude Code's plugin cache, a
-new folder per version; tandem's SessionStart hook points the status line at the current one after `/plugin update`
-(after a backup of `settings.json`, touching only tandem's own entry). `tandem doctor` says whether tandem runs as
+new folder per version. The status line runs through a launcher at a fixed path (`~/.local/state/tandem/bin/tandem`)
+that tandem's SessionStart hook points at the current version after `/plugin update`: `settings.json` is changed once,
+when an older install moves to the launcher (after a backup, touching only tandem's own entry), then never on updates.
+Once the plugin is removed, the launcher runs your own status line. `tandem doctor` says whether tandem runs as
 the plugin or the package, and warns when both installed the skill or the hooks.
 
 ## Files

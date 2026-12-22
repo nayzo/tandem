@@ -22,6 +22,13 @@ if mode == "leak-cut":
     emit({"type": "tool_use", "sessionID": "ses_leak", "part": {"tool": "read", "state": {"status": "completed", "input": {"filePath": "/" + "a" * 125 + key}}}})
     emit({"type": "text", "sessionID": "ses_leak", "part": {"text": "x" * 85 + key}})
     sys.exit(0)
+if mode == "leak-escaped":
+    key = os.environ.get("TANDEM_TEST_KEY", "")
+    emit({"type": "step_start", "sessionID": "ses_leak"})
+    # every character escaped: the raw line never holds the key, the decoded text does
+    escaped = "".join(f"\\u{ord(c):04x}" for c in key)
+    print('{"type": "text", "sessionID": "ses_leak", "part": {"text": "the key is ' + escaped + '"}}', flush=True)
+    sys.exit(0)
 if mode == "error":
     print("boom", file=sys.stderr); sys.exit(3)
 emit({"type": "step_start", "sessionID": "ses_fake"})

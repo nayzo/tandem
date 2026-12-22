@@ -410,3 +410,38 @@ def test_uninstall_removes_the_launcher_with_the_status_line(provider, isolated_
     install.uninstall()
     assert settings_data(isolated_home)["statusLine"]["command"] == "echo mine"
     assert not install.launcher_path().exists()
+
+
+def test_init_refuses_a_url_with_credentials_before_any_request(isolated_home, monkeypatch, capsys):
+    monkeypatch.setenv("TANDEM_TEST_KEY", "sk-sentinel")
+    calls = []
+    monkeypatch.setattr(install, "fetch_catalog", lambda *a: calls.append(a) or CATALOG)
+    code = cli.main(["init", "--yes", "--preset", "litellm", "--base-url", "https://user:s3cret@gateway.example.test",
+                     "--key-env", "TANDEM_TEST_KEY"])
+    assert code == 2 and calls == []
+    assert "s3cret" not in capsys.readouterr().err
+
+
+def test_the_launcher_passes_stdin_to_the_plugin_and_to_the_user_line(isolated_home, plugin):
+    import subprocess
+    tandem = plugin / "bin" / "tandem"
+    tandem.write_text("#!/bin/sh\nprintf 'plugin:'; cat\n")
+    tandem.chmod(0o755)
+    write_settings(isolated_home, {"statusLine": {"type": "command", "command": "'/old/bin/tandem' hook statusline --wrap 'printf mine:; cat'"}})
+    install.refresh_statusline(plugin)
+    command = settings_data(isolated_home)["statusLine"]["command"]
+    run = lambda: subprocess.run(["sh", "-c", command], input='{"a":1}', capture_output=True, text=True).stdout
+    assert run() == 'plugin:{"a":1}'
+    shutil.rmtree(plugin)
+    assert run() == 'mine:{"a":1}'
+
+
+def test_the_launcher_never_replaces_or_removes_a_file_it_did_not_write(provider, isolated_home, plugin):
+    launcher = install.launcher_path()
+    launcher.parent.mkdir(parents=True, exist_ok=True)
+    launcher.write_text("#!/bin/sh\necho mine\n")
+    write_settings(isolated_home, {"statusLine": {"type": "command", "command": "'/old/bin/tandem' hook statusline"}})
+    install.refresh_statusline(plugin)
+    assert launcher.read_text() == "#!/bin/sh\necho mine\n"
+    install.uninstall()
+    assert launcher.read_text() == "#!/bin/sh\necho mine\n"

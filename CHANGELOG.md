@@ -6,16 +6,18 @@ Release notes with details: https://github.com/nayzo/tandem/releases
 
 Hardening before a wider release, no new feature.
 
-- The provider key is masked before any line is shortened: a key cut at the limit of the live log, stdout or an HTTP
-  error no longer leaves its start visible. A `base_url` holding a user or password is refused.
+- The provider key is masked before any line is shortened, and in the decoded runner events too: a key cut at the
+  limit of the live log, stdout or an HTTP error, or written with JSON escapes, no longer shows. A `base_url` holding a
+  user or password is refused, by `tandem init` before any request too.
 - Repository files tandem reads itself (`.tandem/context.md`, `AGENTS.md`, `CLAUDE.md`) are refused when they point to
   a file named like a secret, with the same names OpenCode's permissions refuse (`production.env`, `app.secrets.json`,
   `.aws/...`). Only the path inside the repository counts, not the repository's own name.
 - The plugin's status line runs through a launcher at a fixed path (`~/.local/state/tandem/bin/tandem`): a plugin
   update no longer rewrites `~/.claude/settings.json`, and once the plugin is removed your own status line still shows.
-  `tandem uninstall` removes the launcher.
+  `tandem uninstall` removes the launcher; a file at that path that tandem did not write is never replaced nor removed.
 - A hard budget (`[budget] hard = true`) refuses a profile without `max_tokens`, which reserves nothing;
-  `tandem doctor` lists such profiles whenever a budget is set.
+  `tandem doctor` lists such profiles whenever a budget is set, Codex subscription setups included. `max_tokens` must
+  be above 0.
 - `/tandem:setup` no longer asks for a key variable for a local Ollama.
 - Docs: uninstall and troubleshooting (macOS Python, `TANDEM_PYTHON`, WSL), `CONTRIBUTING.md`, issue templates.
 - CI: Python 3.14, the built wheel installed outside the checkout, `claude plugin validate`.

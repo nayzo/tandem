@@ -228,3 +228,10 @@ def test_base_url_with_credentials_rejected():
     write_user_config('[provider]\nbase_url = "https://user:s3cret@gateway.example.test"\n')
     with pytest.raises(ConfigError, match="key_env"):
         load_config(None)
+
+
+@pytest.mark.parametrize("value", [0, -5])
+def test_max_tokens_must_be_positive(value):
+    write_user_config(f'[profiles.review]\nmax_tokens = {value}\n')
+    with pytest.raises(ConfigError, match="max_tokens"):
+        load_config(None)

@@ -116,7 +116,8 @@ are there). The package alone in your terminal next to the plugin is fine.
 Run `tandem uninstall` first (from Claude Code: `! tandem uninstall`): it gives your own status line back and removes
 what init installed. Then `/plugin uninstall tandem@tandem`, or `uv tool uninstall tandem-delegate` for the package.
 If you removed the plugin first, your status line still works: tandem's launcher runs your own line once the plugin
-is gone, and `tandem uninstall` from the package, or deleting `statusLine` in `~/.claude/settings.json`, cleans up.
+is gone. `tandem uninstall` from the package cleans up; by hand, put your own command back as `statusLine.command` in
+`~/.claude/settings.json` (it is the part after `--wrap`).
 Your config (`~/.config/tandem/`) and run history (`~/.local/state/tandem/`) stay until you delete them.
 
 ### Troubleshooting

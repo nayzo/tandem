@@ -169,3 +169,11 @@ def test_doctor_flags_unbounded_profiles_under_a_budget(offline, capsys):
     assert "review" in capsys.readouterr().out.split("no max_tokens")[0].splitlines()[-1]
     assert doctor.run(cfg(base + '[budget]\ndaily = 5.0\nhard = true\n')) == 1
     assert "no max_tokens" in capsys.readouterr().out
+
+
+def test_doctor_checks_the_budget_of_subscription_only_setups(offline, capsys):
+    text = '[provider]\npreset = "none"\n[runners.codex]\nauth = "chatgpt"\n[budget]\ndaily_tokens = 100000\nhard = true\n'
+    for name in ("explore", "code", "review", "critical"):
+        text += f'[profiles.{name}]\nrunner = "codex"\nmodel = "gpt-x"\n'
+    assert doctor.run(cfg(text)) == 1
+    assert "no max_tokens" in capsys.readouterr().out

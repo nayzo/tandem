@@ -238,6 +238,21 @@ SECRET_PATTERNS = (
 )
 
 
+def _positive(profile: str, value: Any) -> int | None:
+    if value is None:
+        return None
+    if int(value) <= 0:
+        raise ConfigError(f"profiles.{profile}.max_tokens must be above 0")
+    return int(value)
+
+
+def check_base_url(url: str) -> str:
+    """A provider URL never holds credentials: it is shown in errors, doctor and run records."""
+    if "@" in urlsplit(url).netloc:
+        raise ConfigError("provider.base_url must not hold a user or password: put the key in the variable named by key_env")
+    return url
+
+
 def looks_secret(path: Path) -> bool:
     text = str(path).lower()
     return any(fnmatch.fnmatchcase(text, pattern) for pattern in SECRET_PATTERNS)
@@ -257,7 +272,7 @@ def repo_file(path: Path, project_dir: Path) -> tuple[Path | None, str | None]:
         return None, f"ignored {path.name}: it points outside the repository ({target})"
     if any(".git" in target.relative_to(root).parts for root in roots if target.is_relative_to(root)):
         return None, f"ignored {path.name}: it points into .git"
-    inside = next(target.relative_to(root) for root in roots if target.is_relative_to(root))
+    inside = min(target.relative_to(root) for root in roots if target.is_relative_to(root))  # from the deepest root
     if looks_secret(inside):  # the path inside the repository: the repository's own name must not count
         return None, f"ignored {path.name}: its target looks like a secret"
     return target, None
@@ -398,7 +413,7 @@ def _profile(name: str, data: dict[str, Any], efforts: tuple[str, ...], codex: C
             effort=effort,
             timeout=int(data.get("timeout", 2400)),
             max_price=float(data["max_price"]) if data.get("max_price") is not None else None,
-            max_tokens=int(data["max_tokens"]) if data.get("max_tokens") is not None else None,
+            max_tokens=_positive(name, data.get("max_tokens")),
             fallback=tuple(str(item) for item in data.get("fallback", ())),
             on_missing=on_missing,
             runner=runner,
@@ -458,9 +473,7 @@ def load_config(project_dir: Path | None) -> Config:
     if codex.auth not in CODEX_AUTH:
         raise ConfigError(f"runners.codex.auth must be one of {', '.join(CODEX_AUTH)}")
 
-    base_url = str(provider.get("base_url", "")).rstrip("/")
-    if "@" in urlsplit(base_url).netloc:
-        raise ConfigError("provider.base_url must not hold a user or password: put the key in the variable named by key_env")
+    base_url = check_base_url(str(provider.get("base_url", "")).rstrip("/"))
     try:
         return Config(
             provider=Provider(
