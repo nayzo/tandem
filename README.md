@@ -1,5 +1,15 @@
 <p align="center"><img src="docs/assets/banner.svg" alt="tandem: Claude Code orchestrates. Other models do the bounded work." width="820"></p>
 
+<p align="center">
+  <a href="https://github.com/nayzo/tandem/actions/workflows/ci.yml"><img src="https://github.com/nayzo/tandem/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  <a href="https://github.com/nayzo/tandem/releases/latest"><img src="https://img.shields.io/github/v/release/nayzo/tandem?sort=semver" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/nayzo/tandem" alt="License: MIT"></a>
+  <img src="https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-blue" alt="Python 3.11 to 3.14">
+  <img src="https://img.shields.io/badge/dependencies-none-brightgreen" alt="No runtime dependencies">
+  <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20WSL-lightgrey" alt="macOS, Linux, WSL">
+  <a href="#as-a-claude-code-plugin-recommended"><img src="https://img.shields.io/badge/Claude%20Code-plugin-d97757" alt="Claude Code plugin"></a>
+</p>
+
 Claude Code orchestrates, other models do bounded work through [OpenCode](https://opencode.ai) or
 [Codex CLI](https://github.com/openai/codex), within budgets you set.
 
