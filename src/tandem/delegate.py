@@ -183,6 +183,28 @@ def _resolve_ref(args: argparse.Namespace, project_dir: Path) -> tuple[Path | No
         raise UsageError(str(exc)) from None
 
 
+def _snapshot_path(args: argparse.Namespace, run_dir: Path) -> Path:
+    """Where the review snapshot goes. A resumed session gets its first snapshot's path back: OpenCode ties a session
+    to the folder it ran in and cannot resume it from another one."""
+    previous = _first_snapshot(args.session) if args.session else None
+    if previous is not None and previous.parent == worktrees.review_path("x").parent and not previous.exists():
+        return previous
+    return worktrees.review_path(run_dir.name)
+
+
+def _first_snapshot(session: str) -> Path | None:
+    """The snapshot path of the session's first run (later resumes may have failed elsewhere)."""
+    runs = paths.runs_dir()
+    for meta_file in sorted(runs.glob("*/meta.json")) if runs.is_dir() else []:
+        try:
+            meta = json.loads(meta_file.read_text())
+        except (OSError, json.JSONDecodeError):
+            continue
+        if meta.get("session_id") == session and meta.get("worktree"):
+            return Path(meta["worktree"])
+    return None
+
+
 def _kept(created: Path | None) -> None:
     if created is not None:
         _err(f"the worktree {created} was created and is kept (`tandem worktree clean` removes it once merged)")
@@ -345,7 +367,7 @@ def handle(args: argparse.Namespace) -> int:
             print(f"WORKTREE={created} HEAD={plan[2]}", flush=True)
         if ref_commit is not None:
             try:
-                snapshot = worktrees.add_detached(ref_repo, ref_commit, worktrees.review_path(run_dir.name))
+                snapshot = worktrees.add_detached(ref_repo, ref_commit, _snapshot_path(args, run_dir))
                 files, file_warnings = attachments(snapshot, list(args.attach), config.always_attach, snapshot=True)
                 context, context_warnings = project_context(snapshot, snapshot=True)
                 warnings = [*base_warnings, *file_warnings, *context_warnings]

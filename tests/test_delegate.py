@@ -677,3 +677,14 @@ def test_ref_session_resume_requires_ref(setup, capsys):
     session = json.loads((_run_dir(capsys.readouterr().out) / "meta.json").read_text())["session_id"]
     assert cli.main(_ref_args(repo, brief, "--session", session)) == 2
     assert "--ref" in capsys.readouterr().err
+
+
+def test_ref_resume_recreates_the_first_snapshot_path(setup, capsys):
+    repo, brief = setup
+    sha = _commit(repo, "one")
+    assert cli.main(_ref_args(repo, brief, "--ref", sha)) == 0
+    first = json.loads((_run_dir(capsys.readouterr().out) / "meta.json").read_text())
+    for _ in range(2):  # a later resume must not move it, even after another resume
+        assert cli.main(_ref_args(repo, brief, "--ref", sha, "--session", first["session_id"])) == 0
+        again = json.loads((_run_dir(capsys.readouterr().out) / "meta.json").read_text())
+        assert again["worktree"] == first["worktree"]
