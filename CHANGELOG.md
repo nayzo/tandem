@@ -2,7 +2,23 @@
 
 Release notes with details: https://github.com/nayzo/tandem/releases
 
-## 0.4.5
+## 0.5.0
+
+Delegation by default, and worktrees managed by tandem.
+
+- **Behaviour change**: delegation is proactive by default. The session-start hook adds a short instruction to
+  Claude's context: delegate on its own when a task is worth it, cross-review a change once before its pull request.
+  To go back to 0.4: `tandem config set delegation.mode on-demand` (or `off`, which also silences economy mode).
+  Delegated tasks send the code they need to your provider, as before.
+- `tandem delegate --mode review --ref <branch|sha>` reviews a temporary worktree of that commit, removed afterwards:
+  you keep working on your branch meanwhile. `/tandem:review` uses it with the commit frozen at the start.
+- `tandem delegate --mode work --new-worktree <branch> [--base <ref>]` creates the worktree itself and keeps it.
+  `[worktree] create` lets it use your own tool, e.g. `"wt create {branch}"`; `tandem init` offers a `wt` it finds.
+- `tandem worktree list` and `tandem worktree clean [--dry-run]`: only worktrees tandem created, never one with your
+  work in it.
+- The hooks read the session's directory, so a project overlay can lower the delegation mode.
+- `tandem doctor` shows the delegation mode, the worktree command and the git version (2.31 or later needed).
+
 
 Hardening from a full security review.
 

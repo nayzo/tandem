@@ -1,6 +1,6 @@
 ---
 name: tandem
-description: Delegate a bounded, token-heavy task to another model through tandem (OpenCode or Codex CLI) while Claude stays the orchestrator. Use it on your own initiative when a task mostly means reading a lot (exploring an unfamiliar area of a codebase, reviewing a pull request or a large diff, auditing a module, digging through logs, comparing options, getting an independent second opinion) or writing mechanical code in a dedicated git worktree (tests, repetitive refactors). Also use it when the user says "delegate", "ask the other model", "tandem". Do not use it for decisions, for tasks Claude can finish in a few reads, for anything touching production, secrets or personal data, or for final commits. Reserved to Claude Code; a delegate must never use this skill.
+description: Delegate a bounded, token-heavy task to another model through tandem (OpenCode or Codex CLI) while Claude stays the orchestrator. Use it by default, on your own initiative, when a task mostly means reading a lot (exploring an unfamiliar area of a codebase, reviewing a pull request or a large diff, auditing a module, digging through logs, comparing options, getting an independent second opinion) or writing mechanical code in a dedicated git worktree (tests, repetitive refactors). Also use it when the user says "delegate", "ask the other model", "tandem". Do not use it for decisions, for tasks Claude can finish in a few reads, for anything touching production, secrets or personal data, or for final commits. Reserved to Claude Code; a delegate must never use this skill.
 ---
 
 # Delegating with tandem (Claude stays the orchestrator)
@@ -34,6 +34,13 @@ the developer's allowlists.
 - A profile with `runner = "codex"` runs in Codex's OS sandbox instead: no writes at all in review, writes only in the
   worktree in work mode, no network, and no `git add` (its changes stay unstaged, review them the same way). Codex
   can read any file of the user: do not use it where local files hold secrets the provider must not see.
+
+## Default behaviour
+
+The developer sets `delegation.mode`. `proactive` (the default): delegate on your own every task this skill fits, and
+cross-review a change once before its pull request. `on-demand`: delegate only when the user asks or in economy mode.
+`off`: never on your own initiative, economy mode included; the user can still ask. An explicit request always wins:
+"with tandem" delegates, "without tandem" stops delegation for that request, economy mode included.
 
 ## When to delegate
 
@@ -107,13 +114,20 @@ tandem delegate --mode review --dir <project or worktree root> --brief-file <scr
   --title "<short title>" [--profile explore|code|review|critical] [--attach <file>]... [--session <id>]
 ```
 
+To review a branch or commit rather than the working tree, add `--ref <sha>` (resolve it once with `git rev-parse`):
+tandem reviews a temporary worktree of that commit and removes it afterwards, so the user can keep working. A
+follow-up in the same session passes the same `--ref`.
+
 Exit codes: 0 ok, 1 failed (error, timeout, stalled, interrupted, budget), 2 usage or configuration, 3 provider
 unreachable: tell the user (the message carries their hint, such as a VPN) and continue the task in Claude meanwhile.
 If the daily budget is reached, tell the user; pass `--over-budget` only if they ask.
 
-`work` mode: create a linked worktree first, note its `HEAD`, run with `--mode work --dir <worktree>`, then review
-everything: `git status --short --untracked-files=all`, `git diff HEAD`, every untracked file, and check that `HEAD`
+`work` mode: let tandem create the worktree with `--mode work --dir <repository> --new-worktree <branch>`
+(`--base <ref>` to start elsewhere than HEAD); it prints `WORKTREE=<path> HEAD=<sha>` and keeps it. If the project
+prescribes its own worktree tool (its CLAUDE.md or AGENTS.md), create it that way and pass `--dir <worktree>`. Then
+review everything: `git status --short --untracked-files=all`, `git diff HEAD`, every untracked file, and check that `HEAD`
 did not move. Run the project's checks before any commit. Claude makes the commit, following the project's rules.
+`tandem worktree clean` later removes the worktrees tandem created once merged and clean, never one with changes.
 
 ## Use the result
 

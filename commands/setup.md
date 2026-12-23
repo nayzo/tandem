@@ -20,6 +20,11 @@ steps in order and stop at the first command that fails: report its message and 
    - `tandem init --yes --preset <preset> --base-url <url> --key-env <VAR>` (drop `--base-url` for presets that
      have a default URL);
    - `tandem init --yes --preset none --codex-model <model>`.
-3. Run `tandem init --yes --statusline` to install the status line (it keeps the user's own line above it, and points
+3. Tell the user, in two lines, that delegation is proactive by default (Claude delegates on its own when a task is
+   worth it, and each delegated task sends the code it needs to their provider), and that
+   `tandem config set delegation.mode on-demand` (or `off`) changes it. If `command -v wt` finds a program, show its
+   path without running it and ask whether it is their worktree tool and tandem should create work worktrees with
+   `wt create {branch}`; on yes, run `tandem init --yes --worktree-create "wt create {branch}"`.
+4. Run `tandem init --yes --statusline` to install the status line (it keeps the user's own line above it, and points
    an existing tandem line at this plugin version).
-4. Run `tandem doctor` again and report in a few lines: what works, what to fix.
+5. Run `tandem doctor` again and report in a few lines: what works, what to fix.

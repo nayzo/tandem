@@ -187,6 +187,26 @@ Limits of the memory checks in `tandem doctor` and `tandem memory audit`. Warnin
 | `stale_days` | `30` | age of the latest date in a `project` note before it is flagged as maybe out of date |
 | `similar` | `0.75` | similarity of two descriptions (0 to 1) from which the notes may say the same thing |
 
+### `[delegation]`
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `mode` | `"proactive"` | `proactive`: Claude delegates on its own when a task is worth it; `on-demand`: only when asked or in economy mode; `off`: never on its own, economy mode included |
+
+A project overlay may lower it, never raise it. In `proactive` mode the session-start hook adds a short standing
+instruction to Claude's context; an explicit request ("with tandem", "without tandem") always wins.
+
+### `[worktree]`
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `create` | `"git"` | how `delegate --new-worktree` creates a work worktree: `git`, or your command with `{branch}` and optionally `{base}`, e.g. `"wt create {branch}"` |
+
+The command runs in the repository without a shell; tandem then checks that the new worktree is on the branch, at the
+expected commit and in this repository, and records it only then. Its output goes to
+`~/.local/state/tandem/worktrees/last-create.log`. A project overlay cannot set it. Review worktrees always use plain
+`git worktree add --detach`.
+
 ### `[eco]`
 
 Economy mode turns on when Claude's own quota is high, so Claude delegates more. It never changes budgets.

@@ -64,6 +64,14 @@ flowchart LR
   (12 hex characters) or of the ChatGPT account id (8), never the key itself. Sessions started before 0.4 have no
   fingerprint and cannot be resumed.
 
+- **Worktrees.** A `--ref` review reads a temporary detached worktree under `~/.local/state/tandem/worktrees/`, created
+  with the repository's hooks and fsmonitor disabled, removed when the run ends. Its AGENTS.md, CLAUDE.md and
+  `.tandem/context.md` come from that commit only (a link into the live checkout is ignored). tandem records every
+  worktree it creates with a random token in its git admin folder, and removes only those: `tandem worktree clean`
+  never touches a worktree it did not create, one whose run is still going, one with uncommitted or untracked files,
+  one not on its branch, or one whose branch is not merged into the default branch. A `worktree.create` command runs
+  without a shell, with placeholders as whole arguments; its output is never shown.
+
 ## What is not enforced
 
 - **Codex does not limit reads.** Its sandbox blocks writes and network, not reading: a Codex delegate can read any

@@ -46,7 +46,15 @@ def manifest(name):
 
 
 def test_plugin_version_matches_package():
-    assert manifest("plugin.json")["version"] == tandem.__version__ == "0.4.5"
+    assert manifest("plugin.json")["version"] == tandem.__version__ == "0.5.0"
+
+
+def test_skill_and_review_command_follow_0_5():
+    skill = (ROOT / manifest("plugin.json")["skills"] / "tandem" / "SKILL.md").read_text()
+    description = skill.split("description: ", 1)[1].splitlines()[0]
+    assert description.startswith("Delegate") and "by default" in description
+    assert "--new-worktree" in skill and "--ref" in skill and "delegation.mode" in skill
+    assert "--ref <sha>" in (ROOT / "commands" / "review.md").read_text()
 
 
 def test_plugin_paths_exist():

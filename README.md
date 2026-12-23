@@ -56,13 +56,19 @@ Don't use both for Claude: with the plugin, skip `tandem init --hooks`.
 
 ## Use it
 
-Just ask Claude:
+Claude delegates on its own when a task is worth it: a review, exploring unfamiliar code, logs, tests to write, a second
+opinion. It prints a `tail -f` line to follow the run, then gives its verdict. You can also ask:
 
 > review this branch with tandem
 >
 > write the missing tests for src/billing in a worktree, with tandem
 
-Claude decides when a task is worth delegating, prints a `tail -f` line to follow the run, then gives its verdict.
+Say "without tandem" to keep a request in Claude. To delegate only when asked, or never:
+`tandem config set delegation.mode on-demand` (or `off`).
+
+Reviews read a temporary worktree of the commit, so you keep working on your branch meanwhile. Work runs in a new
+worktree that tandem creates with git, or with your own tool (`tandem config set worktree.create "wt create {branch}"`).
+`tandem worktree clean` removes them once merged.
 
 | Command | What it does |
 | --- | --- |
