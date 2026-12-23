@@ -163,6 +163,10 @@ def _lookup(config: Config, dotted: str):
     mapping = {
         "provider": config.provider, "permissions": config.permissions, "eco": config.eco, "memory": config.memory,
     }
+    if dotted == "delegation.mode":
+        return config.delegation_mode
+    if dotted == "worktree.create":
+        return config.worktree_create
     if parts[0] == "context" and parts[1:] == ["always_attach"]:
         return config.always_attach
     if parts[0] == "runners" and len(parts) == 3 and parts[1] == "codex":

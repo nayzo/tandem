@@ -140,6 +140,8 @@ def _init_configure(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--codex-profiles", help="profiles to run with Codex: comma list or all")
     parser.add_argument("--codex-auth", choices=("api", "chatgpt"), help="Codex through your provider or your ChatGPT subscription")
     parser.add_argument("--codex-model", help="model of the Codex profiles (required with chatgpt)")
+    parser.add_argument("--worktree-create", help="how work worktrees are created: git (default) or your command, "
+                                                  "e.g. 'wt create {branch}'; also changes an existing config")
 
 
 @command("init", "write your config from the provider's catalog and link the Claude skill", _init_configure)
@@ -147,7 +149,8 @@ def _init(args: argparse.Namespace) -> int:
     from tandem import install
     return install.init(args.preset, args.base_url, args.key_env, args.language, args.hooks, args.force,
                         interactive=not args.yes, review_family=args.review_family, hint=args.unreachable_hint,
-                        codex_profiles=args.codex_profiles, codex_auth=args.codex_auth, codex_model=args.codex_model, statusline=args.statusline)
+                        codex_profiles=args.codex_profiles, codex_auth=args.codex_auth, codex_model=args.codex_model, statusline=args.statusline,
+                        worktree_create=args.worktree_create)
 
 
 @command("uninstall", "remove the skill link and hooks that init installed (config and history are kept)", lambda p: None)

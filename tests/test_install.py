@@ -1,3 +1,4 @@
+import os
 import json
 import shutil
 import time
@@ -456,3 +457,39 @@ def test_generated_config_is_valid_toml_whatever_the_values_hold():
     data = tomllib.loads(text)
     assert data["provider"]["unreachable_hint"] == hint
     assert data["profiles"]["review"]["model"] == 'vendor/"odd"-model'
+
+
+def _fake_wt(tmp_path, monkeypatch):
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    marker = tmp_path / "wt-ran"
+    tool = bin_dir / "wt"
+    tool.write_text(f"#!/bin/sh\ntouch '{marker}'\n")
+    tool.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}:{os.environ['PATH']}")
+    return tool, marker
+
+
+def test_init_yes_keeps_git_even_with_wt(provider, isolated_home, tmp_path, monkeypatch, capsys):
+    _, marker = _fake_wt(tmp_path, monkeypatch)
+    assert run_init() == 0
+    assert load_config(None).worktree_create == "git" and not marker.exists()
+    out = capsys.readouterr().out
+    assert "proactive" in out and "provider" in out
+
+
+def test_init_flag_sets_template_on_new_and_existing_config(provider, isolated_home):
+    assert run_init("--worktree-create", "wt create {branch}") == 0
+    assert load_config(None).worktree_create == "wt create {branch}"
+    assert run_init("--worktree-create", "git") == 0  # config kept, only this key changes
+    assert load_config(None).worktree_create == "git"
+    assert run_init("--worktree-create", "wt create") == 2
+
+
+def test_init_interactive_offers_wt_without_running_it(provider, isolated_home, tmp_path, monkeypatch, capsys):
+    tool, marker = _fake_wt(tmp_path, monkeypatch)
+    answers = iter(["litellm", "https://gateway.example.test", "TANDEM_TEST_KEY"])
+    monkeypatch.setattr("builtins.input", lambda prompt="": "y" if "wt create" in prompt else next(answers, ""))
+    assert cli.main(["init"]) == 0
+    assert str(tool) in capsys.readouterr().out
+    assert load_config(None).worktree_create == "wt create {branch}" and not marker.exists()

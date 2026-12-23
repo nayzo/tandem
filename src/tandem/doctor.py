@@ -98,6 +98,46 @@ def install_check() -> int:
     return 1 if leftovers else 0
 
 
+MIN_GIT = (2, 31)
+
+
+def git_version() -> tuple[int, ...] | None:
+    try:
+        out = subprocess.run(["git", "--version"], capture_output=True, text=True, timeout=10, check=False).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    match = re.search(r"(\d+)\.(\d+)(?:\.(\d+))?", out)
+    return tuple(int(g) for g in match.groups() if g is not None) if match else None
+
+
+def _delegation_check(config: Config) -> int:
+    """Delegation mode, worktree command, git version and tandem's worktrees; returns the number of problems."""
+    import shutil
+    from tandem import worktrees
+    problems = 0
+    _section("Delegation and worktrees")
+    print(f"  delegation: {config.delegation_mode}")
+    print(f"  worktree create: {config.worktree_create}")
+    if config.worktree_create != "git":
+        program = worktrees.parse_template(config.worktree_create)[0]
+        if shutil.which(program) is None:
+            print(f"  {program} not found: work worktrees cannot be created with your command")
+            problems += 1
+    version = git_version()
+    if version is None:
+        print("  git not found: --ref and --new-worktree need it")
+        problems += 1
+    else:
+        ok = version[:2] >= MIN_GIT
+        print(f"  git version {'.'.join(map(str, version))}" + ("" if ok else f" (tandem needs {'.'.join(map(str, MIN_GIT))} or later)"))
+        problems += 0 if ok else 1
+    recorded = worktrees.records()
+    if recorded:
+        removable = sum(1 for _, outcome in worktrees.clean(True) if outcome in ("would remove", "forgotten: no longer exists"))
+        print(f"  {len(recorded)} worktree(s) created by tandem, {removable} removable by `tandem worktree clean`")
+    return problems
+
+
 def run(config: Config, probe_model: str | None = None, project_dir: Path | None = None) -> int:
     problems = install_check()
     memory_check(config, project_dir)
@@ -127,6 +167,7 @@ def run(config: Config, probe_model: str | None = None, project_dir: Path | None
             kind = "refused under the hard budget" if config.hard_daily_budget else "not bounded by the daily budget"
             print(f"  {', '.join(unbounded)}: no max_tokens, their delegations are {kind}")
             problems += 1 if config.hard_daily_budget else 0
+    problems += _delegation_check(config)
     if all(is_subscription(config, p) for p in config.profiles.values()):
         _section("Profiles")
         print("  no API provider needed: every profile runs Codex on your ChatGPT subscription")

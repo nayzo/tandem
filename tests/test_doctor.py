@@ -177,3 +177,29 @@ def test_doctor_checks_the_budget_of_subscription_only_setups(offline, capsys):
         text += f'[profiles.{name}]\nrunner = "codex"\nmodel = "gpt-x"\n'
     assert doctor.run(cfg(text)) == 1
     assert "no max_tokens" in capsys.readouterr().out
+
+
+def test_doctor_prints_mode_and_worktree(offline, capsys):
+    doctor.run(cfg())
+    out = capsys.readouterr().out
+    assert "delegation: proactive" in out and "worktree create: git" in out and "git version" in out
+
+
+def test_doctor_flags_missing_template_program(offline, capsys):
+    text = '[provider]\npreset = "litellm"\nbase_url = "https://gateway.example.test"\n[profiles.review]\nmodel = "vendor-6.2-pro"\n'
+    assert doctor.run(cfg(text + '[worktree]\ncreate = "nope-tool-xyz create {branch}"\n')) == 1
+    assert "nope-tool-xyz not found" in capsys.readouterr().out
+
+
+def test_doctor_flags_old_git(offline, capsys, monkeypatch):
+    monkeypatch.setattr(doctor, "git_version", lambda: (2, 25, 1))
+    assert doctor.run(cfg()) == 1
+    assert "2.31" in capsys.readouterr().out
+
+
+def test_config_show_lists_new_settings(capsys):
+    from tandem import cli
+    cfg()
+    assert cli.main(["config", "show"]) == 0
+    out = capsys.readouterr().out
+    assert "delegation.mode = 'proactive'" in out and "worktree.create = 'git'" in out

@@ -441,6 +441,17 @@ def install_hooks(record: dict, statusline: bool = True) -> list[str]:
     return messages
 
 
+def _offer_wt() -> str | None:
+    """A `wt` on PATH may be a worktree tool: offer it, shown by path only (never run before the user agrees)."""
+    import shutil
+    found = shutil.which("wt")
+    if found is None:
+        return None
+    print(f"found {found}: if it is your worktree tool, tandem can use it to create work worktrees")
+    answer = _ask("use it, as `wt create {branch}`? (y/N)", "n")
+    return "wt create {branch}" if answer.lower().startswith("y") else None
+
+
 def _ask(question: str, default: str = "") -> str:
     answer = input(f"{question}{f' [{default}]' if default else ''}: ").strip()
     return answer or default
@@ -496,7 +507,7 @@ def _codex_setup(profiles: dict[str, dict], interactive: bool, provider_less: bo
 def init(preset: str | None, base_url: str | None, key_env: str | None, language: str, hooks: bool,
          force: bool, interactive: bool, review_family: str | None = None, hint: str | None = None,
          codex_profiles: str | None = None, codex_auth: str | None = None, codex_model: str | None = None,
-         statusline: bool = False) -> int:
+         statusline: bool = False, worktree_create: str | None = None) -> int:
     record = _record()
     config_file = user_config_file()
     if config_file.exists() and not force:
@@ -559,6 +570,16 @@ def init(preset: str | None, base_url: str | None, key_env: str | None, language
             print(f"  {name}: {', '.join(f'{k} {v}' for k, v in values.items())}")
         for note in notes:
             print(f"  note: {note}")
+        if worktree_create is None and interactive:
+            worktree_create = _offer_wt()
+    if worktree_create is not None:
+        from tandem import configure
+        try:
+            configure.apply([("worktree.create", worktree_create)])
+        except ConfigError as exc:
+            print(f"tandem: {exc}", file=sys.stderr)
+            return 2
+        print(f"worktree create: {worktree_create}")
     if plugin_root() is not None:
         print("plugin mode: the skill and the hooks come from the Claude Code plugin")
         if hooks or statusline:
@@ -573,6 +594,8 @@ def init(preset: str | None, base_url: str | None, key_env: str | None, language
             for message in install_statusline(record):
                 print(message)
     _save_record(record)
+    print("delegation: proactive, Claude delegates on its own when a task is worth it; each delegated task sends the "
+          "code it needs to your provider. Change it: `tandem config set delegation.mode on-demand` (or off)")
     print("next: `tandem doctor`, then ask Claude to delegate something")
     return 0
 
