@@ -20,6 +20,8 @@ Delegation by default, and worktrees managed by tandem.
 - `tandem doctor` shows the delegation mode, the worktree command and the git version (2.31 or later needed).
 
 
+## 0.4.5
+
 Hardening from a full security review.
 
 - Run events are decoded and filtered before they are written: a provider key escaped in the JSON no longer reaches
