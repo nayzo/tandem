@@ -153,3 +153,14 @@ def test_codex_on_subscription_never_gets_the_api_key(tmp_path, monkeypatch):
     monkeypatch.setattr(cfg_mod, "ENV_FILE_NAMES", {"TANDEM_T_API"})
     assert "TANDEM_T_API" not in runner.runner_env(request(tmp_path, config=cfg, runner="codex"))
     assert "TANDEM_T_API" in runner.runner_env(request(tmp_path, config=cfg, runner="opencode"))
+
+
+def test_codex_on_subscription_never_gets_a_key_exported_by_the_shell(tmp_path, monkeypatch):
+    import dataclasses
+    from tandem import config as cfg_mod
+    cfg = load_config(None)
+    cfg = dataclasses.replace(cfg, provider=dataclasses.replace(cfg.provider, key_env="TANDEM_T_API"),
+                              codex=dataclasses.replace(cfg.codex, auth="chatgpt"))
+    monkeypatch.setenv("TANDEM_T_API", "k")
+    monkeypatch.setattr(cfg_mod, "ENV_FILE_NAMES", set())
+    assert "TANDEM_T_API" not in runner.runner_env(request(tmp_path, config=cfg, runner="codex"))

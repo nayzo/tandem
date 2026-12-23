@@ -105,10 +105,13 @@ def new_run_dir(title: str = "") -> Path:
 
 
 def runner_env(req: RunRequest) -> dict[str, str]:
-    """The environment minus what tandem loaded from its .env, except the provider key the runner needs."""
+    """The environment minus what tandem loaded from its .env, except the provider key the runner needs. A Codex run
+    on a ChatGPT subscription never gets the provider key, even one exported by the shell."""
     subscription = req.runner == "codex" and req.config.codex.auth == "chatgpt"
-    keep = None if subscription else req.config.provider.key_env
-    return {name: value for name, value in os.environ.items() if name not in config_module.ENV_FILE_NAMES or name == keep}
+    key = req.config.provider.key_env
+    keep = None if subscription else key
+    drop = config_module.ENV_FILE_NAMES | ({key} if subscription and key else set())
+    return {name: value for name, value in os.environ.items() if name not in drop or name == keep}
 
 
 def _stop(proc: subprocess.Popen | None) -> None:
