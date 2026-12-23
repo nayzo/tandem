@@ -45,6 +45,14 @@ effort = "xhigh"
 timeout = 3600
 on_missing = "fallback"
 
+[delegation]
+# proactive: Claude delegates on its own whenever it pays; on-demand: only when asked or in economy mode; off: never.
+mode = "proactive"
+
+[worktree]
+# "git", or your own command to create a work worktree, e.g. "wt create {branch}" (placeholders {branch}, {base}).
+create = "git"
+
 [permissions]
 review_allow = []
 review_dirs = []

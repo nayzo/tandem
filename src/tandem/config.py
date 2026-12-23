@@ -26,6 +26,7 @@ from tandem import paths
 EFFORT_ORDER = ("none", "minimal", "low", "medium", "high", "xhigh", "max")
 PRESETS = ("litellm", "openrouter", "openai", "ollama", "custom", "none")
 ON_MISSING = ("fallback", "fail")
+DELEGATION_MODES = ("off", "on-demand", "proactive")  # weakest first: an overlay may only move left
 REPLACE_MARKER = "<!-- replace -->"
 NO_MODEL = "(no model allowed)"
 RUNNERS = ("opencode", "codex")
@@ -117,6 +118,8 @@ class Config:
     sources: dict[str, str] = field(default_factory=dict)
     warnings: tuple[str, ...] = ()
     project: str | None = None
+    delegation_mode: str = "proactive"
+    worktree_create: str = "git"
 
     def is_allowed(self, model: str) -> bool:
         return (not self.allow or model in self.allow) and model not in self.deny
@@ -373,6 +376,16 @@ def _narrow(user: dict[str, Any], overlay: dict[str, Any], warnings: list[str], 
                 sources[key] = "project-user"
         elif key == "max_parallel":
             lower(user, "max_parallel", key, value)
+        elif key == "delegation.mode":
+            current = user.setdefault("delegation", {}).get("mode", "proactive")
+            if value in DELEGATION_MODES and current in DELEGATION_MODES and \
+                    DELEGATION_MODES.index(value) <= DELEGATION_MODES.index(current):
+                user["delegation"]["mode"] = value
+                sources[key] = "project-user"
+            else:
+                warnings.append(f"project overlay cannot raise {key} ({value} over {current}), kept {current}")
+        elif key == "worktree.create":
+            warnings.append(f"project overlay cannot set {key} (a project must not choose a command to run), ignored")
         elif key == "models.allow":
             current = user.setdefault("models", {}).get("allow") or []
             narrowed = [m for m in value if not current or m in current]
@@ -500,6 +513,16 @@ def load_config(project_dir: Path | None) -> Config:
     context = data.get("context", {})
     if codex.auth not in CODEX_AUTH:
         raise ConfigError(f"runners.codex.auth must be one of {', '.join(CODEX_AUTH)}")
+    delegation_mode = str(data.get("delegation", {}).get("mode", "proactive"))
+    if delegation_mode not in DELEGATION_MODES:
+        raise ConfigError(f"delegation.mode must be one of {', '.join(DELEGATION_MODES)}")
+    worktree_create = str(data.get("worktree", {}).get("create", "git"))
+    if worktree_create != "git":
+        from tandem.worktrees import parse_template
+        try:
+            parse_template(worktree_create)
+        except ValueError as exc:
+            raise ConfigError(f"worktree.create: {exc}") from None
 
     base_url = check_base_url(str(provider.get("base_url", "")).rstrip("/"))
     try:
@@ -545,6 +568,8 @@ def load_config(project_dir: Path | None) -> Config:
             sources=sources,
             warnings=tuple(warnings),
             project=project,
+            delegation_mode=delegation_mode,
+            worktree_create=worktree_create,
         )
     except (TypeError, ValueError) as exc:
         raise ConfigError(f"invalid value in your config: {exc}") from None

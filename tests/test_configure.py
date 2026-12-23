@@ -98,3 +98,12 @@ def test_apply_restores_on_value_error():
     with pytest.raises(ConfigError):
         configure.apply([("budget.daily", "abc")])
     assert path.read_text() == BASE
+
+
+def test_cli_config_set_delegation_and_worktree(capsys):
+    write()
+    assert cli.main(["config", "set", "delegation.mode", "on-demand"]) == 0
+    assert cli.main(["config", "set", "worktree.create", "wt create {branch}"]) == 0
+    cfg = load_config(None)
+    assert (cfg.delegation_mode, cfg.worktree_create) == ("on-demand", "wt create {branch}")
+    assert cli.main(["config", "set", "worktree.create", "wt create"]) == 2

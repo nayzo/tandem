@@ -23,6 +23,8 @@ SECTIONS = {
     "permissions": {"review_allow", "review_dirs", "work_deny"},
     "eco": {"five_hour", "weekly", "min_reset_minutes", "max_age_hours"},
     "context": {"always_attach"},
+    "delegation": {"mode"},
+    "worktree": {"create"},
     "memory": {"index_lines", "index_kb", "note_kb", "note_lines", "stale_days", "similar"},
 }
 PROFILE_KEYS = ("runner", "model", "family", "effort", "max_tokens", "timeout", "max_price", "fallback", "on_missing",
@@ -147,7 +149,8 @@ def interactive() -> int:
         config = load_config(None)
         for name, profile in config.profiles.items():
             print(f"  {name:<9} runner {profile.runner}, {profile.model or profile.family or '-'}, effort {profile.effort}")
-        target = _choose("profile to change, or codex, eco (quota thresholds), budget; empty to finish", [], None)
+        target = _choose("profile to change, or codex, eco (quota thresholds), budget, delegation, worktree; "
+                         "empty to finish", [], None)
         if not target:
             return 0
         if target == "codex":
@@ -158,6 +161,10 @@ def interactive() -> int:
             section, keys = "budget", ["daily", "daily_tokens", "hard"]
             current = {"daily": config.daily_budget, "daily_tokens": config.daily_token_budget,
                        "hard": config.hard_daily_budget}
+        elif target == "delegation":
+            section, keys, current = "delegation", ["mode"], {"mode": config.delegation_mode}
+        elif target == "worktree":
+            section, keys, current = "worktree", ["create"], {"create": config.worktree_create}
         elif target in config.profiles:
             section, keys, current = f"profiles.{target}", list(PROFILE_KEYS), config.profiles[target].__dict__
         else:
@@ -172,7 +179,8 @@ def interactive() -> int:
                 continue
             options = {"runner": list(RUNNERS), "effort": [e for e in EFFORT_ORDER if e in config.efforts],
                        "auth": ["api", "chatgpt"],
-                       "on_missing": ["fallback", "fail"]}.get(key, [])
+                       "on_missing": ["fallback", "fail"],
+                       "mode": ["proactive", "on-demand", "off"]}.get(key, [])
             shown = current.get(key)
             raw = _choose(f"{key}", options, None if shown is None else str(shown))
             if not raw:

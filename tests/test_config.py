@@ -278,3 +278,54 @@ def test_a_bare_string_list_is_refused_before_the_overlay_merge(tmp_path, user, 
     path.write_text(overlay)
     with pytest.raises(ConfigError, match="must be a list of strings"):
         load_config(repo)
+
+
+def test_delegation_and_worktree_defaults():
+    cfg = load_config(None)
+    assert cfg.delegation_mode == "proactive"
+    assert cfg.worktree_create == "git"
+
+
+def test_delegation_mode_rejects_unknown():
+    write_user_config('[delegation]\nmode = "always"\n')
+    with pytest.raises(ConfigError, match="delegation.mode"):
+        load_config(None)
+
+
+def _overlay(tmp_path, text):
+    repo = git_repo(tmp_path / "shop")
+    overlay = config.config_dir_projects() / "shop.toml"
+    overlay.parent.mkdir(parents=True, exist_ok=True)
+    overlay.write_text(text)
+    return repo
+
+
+def test_overlay_may_lower_delegation_mode(tmp_path):
+    repo = _overlay(tmp_path, '[delegation]\nmode = "off"\n')
+    assert load_config(repo).delegation_mode == "off"
+
+
+def test_overlay_cannot_raise_delegation_mode(tmp_path):
+    write_user_config('[delegation]\nmode = "on-demand"\n')
+    repo = _overlay(tmp_path, '[delegation]\nmode = "proactive"\n')
+    cfg = load_config(repo)
+    assert cfg.delegation_mode == "on-demand"
+    assert any("delegation.mode" in w for w in cfg.warnings)
+
+
+def test_overlay_cannot_choose_worktree_command(tmp_path):
+    repo = _overlay(tmp_path, '[worktree]\ncreate = "evil {branch}"\n')
+    cfg = load_config(repo)
+    assert cfg.worktree_create == "git"
+    assert any("worktree.create" in w for w in cfg.warnings)
+
+
+def test_worktree_template_must_name_branch():
+    write_user_config('[worktree]\ncreate = "wt create"\n')
+    with pytest.raises(ConfigError, match=r"\{branch\}"):
+        load_config(None)
+
+
+def test_worktree_template_accepted():
+    write_user_config('[worktree]\ncreate = "wt create {branch}"\n')
+    assert load_config(None).worktree_create == "wt create {branch}"
