@@ -130,11 +130,15 @@ def _stop(proc: subprocess.Popen | None) -> None:
 
 
 def _copy_redacted(source, target, clean) -> None:
-    """Drain the runner's stderr continuously (an unread pipe could block it), redacted."""
+    """Drain the runner's stderr continuously (an unread pipe could block it), redacted. A failing log file never stops
+    the drain: the line is dropped, the pipe keeps emptying."""
     try:
         for line in source:
-            target.write(clean(line))
-            target.flush()
+            try:
+                target.write(clean(line))
+                target.flush()
+            except (OSError, ValueError):
+                pass
     except (OSError, ValueError):
         pass
 
@@ -247,7 +251,8 @@ def run(req: RunRequest, run_dir: Path) -> RunResult:
             log(f"attached: {path}")
         proc = subprocess.Popen(cmd, cwd=req.project_dir, env=env,
                                 stdin=subprocess.DEVNULL if stdin_text is None else subprocess.PIPE,
-                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8",
+                                errors="replace", start_new_session=True)
         drain = threading.Thread(target=_copy_redacted, args=(proc.stderr, stderr_log, clean), daemon=True)
         drain.start()
         if stdin_text is not None:

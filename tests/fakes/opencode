@@ -31,6 +31,9 @@ if mode == "leak-escaped":
     escaped = "".join(f"\\u{ord(c):04x}" for c in key)
     print('{"type": "text", "sessionID": "ses_leak", "part": {"text": "the key is ' + escaped + '"}}', flush=True)
     sys.exit(0)
+if mode == "bad-stderr":
+    # invalid UTF-8, then more than a pipe holds: the run blocks unless stderr keeps draining
+    sys.stderr.buffer.write(b"\xff\xfe broken\n" + b"y" * 200_000 + b"\n"); sys.stderr.flush()
 if mode == "error":
     print("boom", file=sys.stderr); sys.exit(3)
 emit({"type": "step_start", "sessionID": "ses_fake"})

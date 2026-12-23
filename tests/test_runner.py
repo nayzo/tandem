@@ -164,3 +164,11 @@ def test_codex_on_subscription_never_gets_a_key_exported_by_the_shell(tmp_path, 
     monkeypatch.setenv("TANDEM_T_API", "k")
     monkeypatch.setattr(cfg_mod, "ENV_FILE_NAMES", set())
     assert "TANDEM_T_API" not in runner.runner_env(request(tmp_path, config=cfg, runner="codex"))
+
+
+def test_invalid_utf8_on_stderr_never_stops_the_drain(fake, tmp_path, monkeypatch):
+    monkeypatch.setenv("FAKE_OPENCODE", "bad-stderr")
+    run_dir = runner.new_run_dir("t")
+    result = runner.run(request(tmp_path, timeout=10), run_dir)
+    assert result.status == "ok"
+    assert "broken" in (run_dir / "stderr.log").read_text()
