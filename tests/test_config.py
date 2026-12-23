@@ -261,3 +261,20 @@ def test_money_limits_must_be_finite_and_not_negative(text, key):
     write_user_config(text)
     with pytest.raises(ConfigError, match=key.replace(".", r"\.")):
         load_config(None)
+
+
+@pytest.mark.parametrize("user, overlay", [
+    ("", '[models]\ndeny = "gpt-5"\n'),
+    ("", '[models]\nallow = "gpt-5"\n'),
+    ("", '[permissions]\nwork_deny = "make deploy"\n'),
+    ('[models]\ndeny = "gpt-5"\n', '[models]\ndeny = ["other"]\n'),
+])
+def test_a_bare_string_list_is_refused_before_the_overlay_merge(tmp_path, user, overlay):
+    """The merge would split a string into characters, a valid-looking list that denies nothing."""
+    repo = git_repo(tmp_path / "shop")
+    write_user_config(user)
+    path = config.config_dir_projects() / "shop.toml"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(overlay)
+    with pytest.raises(ConfigError, match="must be a list of strings"):
+        load_config(repo)

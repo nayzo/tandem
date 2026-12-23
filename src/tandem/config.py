@@ -342,6 +342,18 @@ def _repo_settings_warnings(project_dir: Path) -> list[str]:
 
 
 # Keys of the per-project overlay and how they combine with the user config: only ever narrowing.
+LIST_KEYS = ("models.allow", "models.deny", "models.efforts", "permissions.review_allow", "permissions.review_dirs",
+             "permissions.work_deny", "context.always_attach")
+
+
+def _check_lists(layer: dict[str, Any]) -> None:
+    """Every list of a config layer, checked before any merge: merging would split a string into characters."""
+    for dotted, value in _leaves(layer).items():
+        is_list_key = dotted in LIST_KEYS or (dotted.startswith("profiles.") and dotted.endswith(".fallback"))
+        if is_list_key and (not isinstance(value, list) or not all(isinstance(item, str) for item in value)):
+            raise ConfigError(f"{dotted} must be a list of strings")
+
+
 def _narrow(user: dict[str, Any], overlay: dict[str, Any], warnings: list[str], sources: dict[str, str]) -> None:
     def lower(section: dict, key: str, dotted: str, value: Any) -> None:
         current = section.get(key)
@@ -454,6 +466,8 @@ def load_config(project_dir: Path | None) -> Config:
         project = project_name(project_dir)
         warnings += _repo_settings_warnings(project_dir)
         overlay = _read_toml(config_dir_projects() / f"{project}.toml")
+        _check_lists(data)
+        _check_lists(overlay)
         _narrow(data, overlay, warnings, sources)
 
     provider = data.get("provider", {})
