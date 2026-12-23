@@ -26,7 +26,8 @@ def claude_memory_index(project_dir: Path) -> Path | None:
     return candidate if candidate.is_file() else None
 
 
-def attachments(project_dir: Path, extra: list[Path], always: tuple[str, ...] = ()) -> tuple[list[Path], list[str]]:
+def attachments(project_dir: Path, extra: list[Path], always: tuple[str, ...] = (),
+                snapshot: bool = False) -> tuple[list[Path], list[str]]:
     """AGENTS.md, CLAUDE.md when it is a distinct file, Claude's memory index, `always_attach`, then the caller's files.
 
     The project config of OpenCode is disabled for safety, so tandem attaches these rule files itself. Repository files
@@ -36,7 +37,7 @@ def attachments(project_dir: Path, extra: list[Path], always: tuple[str, ...] = 
     found: list[Path] = []
     warnings: list[str] = []
     for name in ("AGENTS.md", "CLAUDE.md"):
-        target, warning = repo_file(project_dir / name, project_dir)
+        target, warning = repo_file(project_dir / name, project_dir, snapshot)
         if warning:
             warnings.append(warning)
         if target is not None and target not in found:

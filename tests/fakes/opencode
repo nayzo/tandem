@@ -40,6 +40,11 @@ if mode == "leak-truncated":
     escaped = "".join(f"\\u{ord(c):04x}" for c in key)
     print('{"type": "text", "part": {"text": "' + escaped, flush=True)  # cut mid-line: not valid JSON
     sys.exit(0)
+if mode == "pwd":
+    emit({"type": "step_start", "sessionID": "ses_pwd"})
+    emit({"type": "step_finish", "sessionID": "ses_pwd", "part": {"tokens": {"input": 10, "output": 5, "reasoning": 0, "cache": {"read": 0}}}})
+    emit({"type": "text", "sessionID": "ses_pwd", "part": {"text": "cwd=" + os.getcwd() + "\nREADME=" + open("README").read().strip()}})
+    sys.exit(0)
 if mode == "error":
     print("boom", file=sys.stderr); sys.exit(3)
 emit({"type": "step_start", "sessionID": "ses_fake"})

@@ -65,6 +65,9 @@ class RunRequest:
     warnings: list[str] = field(default_factory=list)
     runner: str = "opencode"
     account: str | None = None  # the identity checked before the run; recomputed when absent
+    repo_dir: Path | None = None  # a review of a ref: the repository, while project_dir is its temporary snapshot
+    ref: str | None = None
+    commit: str | None = None
 
 
 @dataclass
@@ -206,7 +209,7 @@ def run(req: RunRequest, run_dir: Path) -> RunResult:
 
     meta: dict = {
         "mode": req.mode, "runner": req.runner, "profile": req.profile, "model": req.choice.model, "effort": req.choice.effort,
-        "rule": req.choice.rule, "notes": list(req.choice.notes), "dir": str(req.project_dir), "title": req.title,
+        "rule": req.choice.rule, "notes": list(req.choice.notes), "dir": str(req.repo_dir or req.project_dir), "title": req.title,
         "attachments": [str(p) for p in req.attachments], "started_at": run_dir.name[:15],
         "price_input": req.choice.info.input_price, "price_output": req.choice.info.output_price,
         "max_tokens": req.max_tokens,
@@ -214,6 +217,8 @@ def run(req: RunRequest, run_dir: Path) -> RunResult:
         "provider": provider_identity(req.config, req.choice),
         "account": req.account or account_identity(req.config, req.choice.rule == "subscription"),
     }
+    if req.ref is not None:
+        meta.update({"ref": req.ref, "commit": req.commit, "worktree": str(req.project_dir)})
     metered = False
     recorded = False
     tokens = {"input": 0, "output": 0, "reasoning": 0, "cache_read": 0}

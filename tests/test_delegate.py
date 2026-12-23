@@ -440,3 +440,137 @@ def test_an_opencode_older_than_the_supported_one_refuses_the_run(setup, monkeyp
     monkeypatch.setenv("FAKE_OPENCODE_VERSION", "1.10.0")
     assert cli.main(["delegate", "--mode", "review", "--dir", str(repo), "--brief-file", str(brief)]) == 2
     assert "1.19" in capsys.readouterr().err
+
+
+# --- review on a ref, in a temporary worktree -------------------------------------------------------------------
+
+from tandem import runner as runner_module, worktrees  # noqa: E402
+
+GITC = ["git", "-c", "user.name=t", "-c", "user.email=t@example.test"]
+
+
+def _commit(repo, text):
+    (repo / "README").write_text(text + "\n")
+    subprocess.run([*GITC, "-C", str(repo), "add", "README"], check=True)
+    subprocess.run([*GITC, "-C", str(repo), "commit", "-q", "-m", text], check=True)
+    return subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], check=True, capture_output=True,
+                          text=True).stdout.strip()
+
+
+def _run_dir(out):
+    return Path(next(l for l in out.splitlines() if l.startswith("RUN_DIR=")).removeprefix("RUN_DIR="))
+
+
+def _ref_args(repo, brief, *extra):
+    return ["delegate", "--mode", "review", "--dir", str(repo), "--brief-file", str(brief), *extra]
+
+
+def test_review_on_ref_reads_the_snapshot(setup, capsys, monkeypatch):
+    repo, brief = setup
+    first = _commit(repo, "one")
+    _commit(repo, "two")
+    (repo / "README").write_text("uncommitted\n")
+    monkeypatch.setenv("FAKE_OPENCODE", "pwd")
+    assert cli.main(_ref_args(repo, brief, "--ref", first)) == 0
+    run_dir = _run_dir(capsys.readouterr().out)
+    result = (run_dir / "result.md").read_text()
+    meta = json.loads((run_dir / "meta.json").read_text())
+    assert "README=one" in result
+    assert meta["dir"] == str(repo.resolve()) and meta["ref"] == first and meta["commit"] == first
+    assert f"cwd={meta['worktree']}" in result and meta["worktree"] != meta["dir"]
+    assert not Path(meta["worktree"]).exists() and worktrees.records() == []
+    assert budget.running() == []
+
+
+def test_ref_rule_files_come_from_the_snapshot(setup, capsys, monkeypatch, tmp_path):
+    repo, brief = setup
+    (repo / "AGENTS.md").write_text("rules at commit\n")
+    subprocess.run([*GITC, "-C", str(repo), "add", "AGENTS.md"], check=True)
+    sha = _commit(repo, "one")
+    (repo / "AGENTS.md").write_text("live rules\n")
+    assert cli.main(_ref_args(repo, brief, "--ref", sha)) == 0
+    run_dir = _run_dir(capsys.readouterr().out)
+    sent = (run_dir / "brief.md").read_text() + "".join(
+        p.read_text() for p in run_dir.iterdir() if p.is_file() and p.suffix == ".md")
+    meta = json.loads((run_dir / "meta.json").read_text())
+    assert not any(a == str(repo / "AGENTS.md") for a in meta["attachments"])
+    assert any(a.endswith("AGENTS.md") and a.startswith(meta["worktree"]) for a in meta["attachments"])
+    assert "live rules" not in sent
+
+
+def test_ref_unknown_or_outside_git_is_usage_error(setup, capsys, tmp_path):
+    repo, brief = setup
+    _commit(repo, "one")
+    assert cli.main(_ref_args(repo, brief, "--ref", "nope")) == 2
+    plain = tmp_path / "plain dir"
+    plain.mkdir()
+    assert cli.main(_ref_args(plain, brief, "--ref", "HEAD")) == 2
+    assert budget.running() == [] and worktrees.records() == []
+
+
+def test_ref_refused_in_work_mode(setup, capsys):
+    repo, brief = setup
+    _commit(repo, "one")
+    assert cli.main(["delegate", "--mode", "work", "--dir", str(repo), "--brief-file", str(brief), "--ref", "HEAD"]) == 2
+
+
+def test_ref_worktree_removed_when_runner_raises(setup, capsys, monkeypatch):
+    repo, brief = setup
+    _commit(repo, "one")
+
+    def boom(*a, **k):
+        raise RuntimeError("runner exploded")
+    monkeypatch.setattr(runner_module, "run", boom)
+    assert cli.main(_ref_args(repo, brief, "--ref", "HEAD")) == 1
+    assert worktrees.records() == []
+    assert not any((paths.state_dir() / "worktrees").glob("*-*"))
+
+
+def test_ref_creation_failure_releases_reservation(setup, capsys, monkeypatch):
+    repo, brief = setup
+    _commit(repo, "one")
+
+    def fail(*a, **k):
+        raise worktrees.WorktreeError("could not create the review worktree (git exit 128)")
+    monkeypatch.setattr(worktrees, "add_detached", fail)
+    assert cli.main(_ref_args(repo, brief, "--ref", "HEAD")) == 1
+    captured = capsys.readouterr()
+    assert "could not create" in captured.err
+    assert budget.running() == [] and not _run_dir(captured.out).exists()
+
+
+def test_ref_session_resume_same_commit(setup, capsys, monkeypatch, tmp_path):
+    repo, brief = setup
+    sha = _commit(repo, "one")
+    assert cli.main(_ref_args(repo, brief, "--ref", sha)) == 0
+    first = json.loads((_run_dir(capsys.readouterr().out) / "meta.json").read_text())
+    args_file = tmp_path / "args.json"
+    monkeypatch.setenv("FAKE_OPENCODE_ARGS", str(args_file))
+    assert cli.main(_ref_args(repo, brief, "--ref", sha, "--session", first["session_id"])) == 0
+    second = json.loads((_run_dir(capsys.readouterr().out) / "meta.json").read_text())
+    argv = json.loads(args_file.read_text())["argv"]
+    assert argv[argv.index("--session") + 1] == first["session_id"]
+    assert argv[argv.index("--dir") + 1] == second["worktree"]
+    _commit(repo, "two")
+    assert cli.main(_ref_args(repo, brief, "--ref", "HEAD", "--session", first["session_id"])) == 2
+    assert "another commit" in capsys.readouterr().err
+
+
+def test_ref_dry_run_creates_nothing(setup, capsys):
+    repo, brief = setup
+    sha = _commit(repo, "one")
+    assert cli.main(_ref_args(repo, brief, "--ref", "HEAD", "--dry-run")) == 0
+    assert f"would review HEAD at {sha[:12]}" in capsys.readouterr().out
+    assert worktrees.records() == []
+
+
+def test_ref_guard_runs_in_the_snapshot(setup, capsys, monkeypatch):
+    repo, brief = setup
+    _commit(repo, "one")
+    from tandem import delegate
+    seen = []
+    real = delegate._check_runner
+    monkeypatch.setattr(delegate, "_check_runner", lambda c, r, d=None: (seen.append(d), real(c, r, d))[1])
+    assert cli.main(_ref_args(repo, brief, "--ref", "HEAD")) == 0
+    meta = json.loads((_run_dir(capsys.readouterr().out) / "meta.json").read_text())
+    assert Path(meta["worktree"]) in seen

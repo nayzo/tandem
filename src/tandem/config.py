@@ -275,16 +275,17 @@ def looks_secret(path: Path) -> bool:
     return any(fnmatch.fnmatchcase(text, pattern) for pattern in SECRET_PATTERNS)
 
 
-def repo_file(path: Path, project_dir: Path) -> tuple[Path | None, str | None]:
+def repo_file(path: Path, project_dir: Path, snapshot: bool = False) -> tuple[Path | None, str | None]:
     """A file provided by the repository, resolved, only if its real target stays inside the repository.
 
     tandem reads these files itself, before OpenCode's permissions apply: a link to a file elsewhere on the machine
-    (a key, a .env) must never end up in a prompt. A linked worktree may point into its main checkout.
+    (a key, a .env) must never end up in a prompt. A linked worktree may point into its main checkout, except a review
+    snapshot: its files must be those of its commit.
     """
     if not path.is_file():
         return None, None
     target = path.resolve()
-    roots = {project_dir.resolve(), main_checkout(project_dir).resolve()}
+    roots = {project_dir.resolve()} if snapshot else {project_dir.resolve(), main_checkout(project_dir).resolve()}
     if not any(target.is_relative_to(root) for root in roots):
         return None, f"ignored {path.name}: it points outside the repository ({target})"
     if any(".git" in target.relative_to(root).parts for root in roots if target.is_relative_to(root)):
@@ -309,11 +310,11 @@ def _read_text(path: Path, warnings: list[str]) -> str:
         return raw.decode("utf-8", errors="replace")
 
 
-def project_context(project_dir: Path) -> tuple[str, list[str]]:
+def project_context(project_dir: Path, snapshot: bool = False) -> tuple[str, list[str]]:
     """Context text for the delegate: the repository's `.tandem/context.md`, then the user's overlay."""
     warnings: list[str] = []
     parts: list[str] = []
-    repo_context, warning = repo_file(project_dir / ".tandem" / "context.md", project_dir)
+    repo_context, warning = repo_file(project_dir / ".tandem" / "context.md", project_dir, snapshot)
     if warning:
         warnings.append(warning)
     if repo_context is not None:

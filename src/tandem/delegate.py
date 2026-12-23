@@ -8,11 +8,12 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import sys
 import time
 from pathlib import Path
 
-from tandem import budget, paths, runner
+from tandem import budget, paths, runner, worktrees
 from tandem import config as config_module
 from tandem.http import HttpError
 from tandem.catalog import ProviderAuthError, ProviderUnreachable, cached_catalog, load_catalog
@@ -39,6 +40,8 @@ def configure(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--effort", help="an effort allowed by your config")
     parser.add_argument("--attach", action="append", default=[], type=Path, help="file to attach (repeatable)")
     parser.add_argument("--session", help="resume an earlier delegation (session id from its meta.json)")
+    parser.add_argument("--ref", help="review mode: review this branch, tag or commit in a temporary worktree, "
+                                      "so your checkout and the review never affect each other")
     parser.add_argument("--timeout", type=int, help="seconds (default: the profile's)")
     parser.add_argument("--title", help="short title for the run")
     parser.add_argument("--over-budget", action="store_true", help="run even if the daily budget is reached (unless hard)")
@@ -95,7 +98,7 @@ def runner_notes(config, runner: str, mode: str) -> list[str]:
 
 
 def _check_usage(args: argparse.Namespace, project_dir: Path, runner: str = "opencode", provider: str | None = None,
-                 account: str | None = None) -> None:
+                 account: str | None = None, commit: str | None = None) -> None:
     if not project_dir.is_dir():
         raise UsageError(f"--dir {project_dir} is not a directory")
     if not args.brief_file.is_file():
@@ -111,6 +114,9 @@ def _check_usage(args: argparse.Namespace, project_dir: Path, runner: str = "ope
             raise UsageError(f"session {args.session} not found in tandem's runs")
         if Path(origin.get("dir", "")).resolve() != project_dir or origin.get("mode") != args.mode:
             raise UsageError(f"session {args.session} belongs to {origin.get('mode')} mode in {origin.get('dir')}: resume it there")
+        if commit is not None and origin.get("commit") != commit:
+            raise UsageError(f"session {args.session} reviewed another commit ({str(origin.get('commit'))[:12]}): "
+                             "start a new delegation for this one")
         if origin.get("provider") and origin.get("provider") != provider:
             raise UsageError(f"session {args.session} was held by another provider ({_no_userinfo(origin.get('provider'))}): "
                              "start a new delegation rather than send its history elsewhere")
@@ -126,6 +132,19 @@ def _check_usage(args: argparse.Namespace, project_dir: Path, runner: str = "ope
         if origin.get("runner", "opencode") != runner:
             raise UsageError(f"session {args.session} was started with {origin.get('runner', 'opencode')}, "
                              f"this profile runs {runner}: use a profile with the same runner")
+
+
+def _resolve_ref(args: argparse.Namespace, project_dir: Path) -> tuple[Path | None, str | None]:
+    """For --ref: the repository and the commit, resolved once before anything is created."""
+    if args.ref is None:
+        return None, None
+    if args.mode != "review":
+        raise UsageError("--ref works in review mode only (work mode: --new-worktree)")
+    try:
+        repo = worktrees.repo_root(project_dir)
+        return repo, worktrees.resolve_commit(repo, args.ref)
+    except worktrees.WorktreeError as exc:
+        raise UsageError(str(exc)) from None
 
 
 def _no_userinfo(url: str) -> str:
@@ -199,7 +218,8 @@ def handle(args: argparse.Namespace) -> int:
         subscription = is_subscription(config, config.profiles[profile_name])
         provider = "chatgpt-subscription" if subscription else config.provider.base_url
         account = runner.account_identity(config, subscription)
-        _check_usage(args, project_dir, runner_name, provider, account)
+        ref_repo, ref_commit = _resolve_ref(args, project_dir)
+        _check_usage(args, ref_repo or project_dir, runner_name, provider, account, ref_commit)
         _check_runner(config, runner_name, project_dir)
         if subscription and not chatgpt_login(get_adapter("codex").binary(config)):
             raise UsageError("this profile uses your ChatGPT subscription but Codex is not logged in with ChatGPT: "
@@ -220,10 +240,14 @@ def handle(args: argparse.Namespace) -> int:
             catalog = load_catalog(config)
             choice = choose(config, profile_name, catalog, flag_model=args.model, flag_effort=args.effort)
         context, context_warnings = project_context(project_dir)
-        warnings = [*config.warnings, *file_warnings, *context_warnings, *runner_notes(config, runner_name, args.mode)]
+        base_warnings = [*config.warnings, *runner_notes(config, runner_name, args.mode)]
         if catalog is not None and catalog.stale:
-            warnings.append("the model catalog could not be refreshed: using the cached one")
+            base_warnings.append("the model catalog could not be refreshed: using the cached one")
+        warnings = [*base_warnings, *file_warnings, *context_warnings]
         if args.dry_run:
+            if ref_commit is not None:
+                print(f"would review {args.ref} at {ref_commit[:12]} in a temporary worktree "
+                      "(rule files read from that commit)")
             return _dry_run(args, config, profile, profile_name, choice, runner_name, subscription, files, context,
                             project_dir, warnings)
         # Admission is atomic: two delegations started together cannot both pass max_parallel or the budget.
@@ -251,18 +275,44 @@ def handle(args: argparse.Namespace) -> int:
 
     print(f"RUN_DIR={run_dir}", flush=True)
     result = None
+    started = False
+    snapshot = None
+    brief = args.brief_file.read_text()
     try:
+        if ref_commit is not None:
+            try:
+                snapshot = worktrees.add_detached(ref_repo, ref_commit, worktrees.review_path(run_dir.name))
+                files, file_warnings = attachments(snapshot, list(args.attach), config.always_attach, snapshot=True)
+                context, context_warnings = project_context(snapshot, snapshot=True)
+                warnings = [*base_warnings, *file_warnings, *context_warnings]
+                # The runner starts in the snapshot: check OpenCode's config as it will be read from there.
+                _check_runner(config, runner_name, snapshot)
+            except worktrees.WorktreeError as exc:
+                _err(str(exc))
+                return FAILED
+            except UsageError as exc:
+                _err(str(exc))
+                return USAGE
+            brief = (f"You are reviewing `{args.ref}` at commit {ref_commit}, checked out in a temporary worktree "
+                     f"(your working directory).\n\n{brief}")
+        started = True
         result = runner.run(runner.RunRequest(
-            mode=args.mode, project_dir=project_dir, brief=args.brief_file.read_text(), title=title,
+            mode=args.mode, project_dir=snapshot or project_dir, brief=brief, title=title,
             profile=profile_name, choice=choice, config=config, attachments=files, session=args.session,
             timeout=args.timeout or profile.timeout, project_context=context, max_tokens=profile.max_tokens,
             warnings=warnings, runner=runner_name, account=account,
+            repo_dir=ref_repo, ref=args.ref, commit=ref_commit,
         ), run_dir)
     finally:
+        if snapshot is not None and not worktrees.remove(snapshot):
+            _err(f"could not remove the review worktree {snapshot}: run `tandem worktree clean`")
         # Without its record the run's spend would be counted nowhere: the reservation stays, and counts as spend
         # once this process is gone. An exception out of the runner proves nothing was spent, so it keeps it too.
-        if result is not None and result.recorded:
+        # Before the runner started, nothing was sent: the reservation goes.
+        if not started or (result is not None and result.recorded):
             budget.release(os.getpid())
+            if not started:
+                shutil.rmtree(run_dir, ignore_errors=True)  # nothing ran: no half run folder left behind
         else:
             _err("the run's record could not be written: its reservation stays counted for today")
     print(f"RESULT={run_dir / 'result.md'}", flush=True)
