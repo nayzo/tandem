@@ -649,3 +649,31 @@ def test_new_worktree_dry_run_creates_nothing(setup, capsys):
     assert cli.main(_work_args(repo, brief, "--new-worktree", "feat/d", "--dry-run")) == 0
     assert "would create worktree feat/d from HEAD" in capsys.readouterr().out
     assert worktrees.records() == []
+
+
+def test_unreadable_brief_reserves_nothing(setup, capsys):
+    repo, brief = setup
+    brief.write_bytes(b"\xff\xfe not utf-8")
+    assert cli.main(["delegate", "--mode", "review", "--dir", str(repo), "--brief-file", str(brief)]) == 2
+    assert "brief" in capsys.readouterr().err
+    assert budget.running() == []
+    assert not paths.runs_dir().exists() or not any(paths.runs_dir().iterdir())
+
+
+def test_new_worktree_never_created_on_invalid_input(setup, capsys, tmp_path):
+    repo, brief = setup
+    _commit(repo, "one")
+    assert cli.main(_work_args(repo, brief, "--new-worktree", "feat/r", "--ref", "HEAD")) == 2
+    assert cli.main(_work_args(repo, brief, "--new-worktree", "feat/p", "--profile", "nope")) == 2
+    assert worktrees.records() == []
+    assert subprocess.run(["git", "-C", str(repo), "branch", "--list", "feat/*"], capture_output=True,
+                          text=True).stdout.strip() == ""
+
+
+def test_ref_session_resume_requires_ref(setup, capsys):
+    repo, brief = setup
+    sha = _commit(repo, "one")
+    assert cli.main(_ref_args(repo, brief, "--ref", sha)) == 0
+    session = json.loads((_run_dir(capsys.readouterr().out) / "meta.json").read_text())["session_id"]
+    assert cli.main(_ref_args(repo, brief, "--session", session)) == 2
+    assert "--ref" in capsys.readouterr().err

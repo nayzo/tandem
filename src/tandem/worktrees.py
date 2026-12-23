@@ -147,9 +147,17 @@ def forget(path: Path) -> None:
 
 # --- create ------------------------------------------------------------------------------------------------------
 
+def _private_dir(path: Path) -> None:
+    """A folder only the user can read: a snapshot of a private repository must not become readable by others."""
+    path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if path.is_symlink() or path.stat().st_uid != os.getuid():
+        raise WorktreeError(f"{path} is not a private folder of yours: review worktrees are not created there")
+    os.chmod(path, 0o700)
+
+
 def add_detached(repo: Path, commit: str, path: Path) -> Path:
     """A snapshot of `commit` for a review, recorded as kind `review`."""
-    path.parent.mkdir(parents=True, exist_ok=True)
+    _private_dir(path.parent)
     done = _git(repo, "worktree", "add", "--detach", str(path), commit, timeout=300)
     if done.returncode != 0:
         raise WorktreeError(f"could not create the review worktree (git exit {done.returncode})")
@@ -211,6 +219,17 @@ def add_branch(repo: Path, branch: str, base: str, create: str) -> Path:
 
 # --- remove ------------------------------------------------------------------------------------------------------
 
+def _snapshot_intact(record: dict[str, Any]) -> bool:
+    """A review snapshot nobody changed: still detached at its commit, nothing modified or added."""
+    path = Path(record["path"])
+    if _git(path, "symbolic-ref", "-q", "HEAD").returncode == 0:
+        return False
+    if _out(path, "rev-parse", "HEAD") != record.get("commit"):
+        return False
+    status = _git(path, "status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none")
+    return status.returncode == 0 and not status.stdout.strip()
+
+
 def remove(path: Path) -> bool:
     """Remove a worktree tandem recorded. Never raises; False when it stays (not ours, or git refused).
 
@@ -220,6 +239,8 @@ def remove(path: Path) -> bool:
         record = next((r for r in records() if r["path"] == str(path)), None)
         if record is None or not is_ours(record):
             return False
+        if record["kind"] == "review" and not _snapshot_intact(record):
+            return False  # someone worked in it: never forced away
         args = ["worktree", "remove", *(["--force"] if record["kind"] == "review" else []), str(path)]
         if _git(Path(record["repo"]), *args).returncode != 0:
             return False
@@ -244,13 +265,16 @@ def _alive(pid: Any) -> bool:
 
 
 def _default_target(repo: Path) -> tuple[str, str] | None:
-    """(ref to compare with, name to show) of the repository's default branch, or None when unknown."""
-    remote = _out(repo, "symbolic-ref", "--short", "-q", "refs/remotes/origin/HEAD")
-    if remote:
-        return f"refs/remotes/{remote}", remote.removeprefix("origin/")
-    for name in ("main", "master"):
-        if _out(repo, "rev-parse", "--verify", "--quiet", f"refs/heads/{name}"):
-            return f"refs/heads/{name}", name
+    """(ref to compare with, name to show) of the default branch, the remote one first: merged locally but not pushed
+    does not count. None when unknown."""
+    names = ["main", "master"]
+    head = _out(repo, "symbolic-ref", "--short", "-q", "refs/remotes/origin/HEAD")
+    if head:
+        names.insert(0, head.removeprefix("origin/"))
+    for prefix in ("refs/remotes/origin/", "refs/heads/"):
+        for name in names:
+            if _out(repo, "rev-parse", "--verify", "--quiet", f"{prefix}{name}"):
+                return f"{prefix}{name}", name
     return None
 
 
@@ -286,7 +310,10 @@ def clean(dry_run: bool) -> list[tuple[str, str]]:
         if _alive(record.get("owner_pid")):
             outcomes.append((str(path), "kept: run in progress"))
             continue
-        reason = _work_verdict(record) if record["kind"] == "work" else None
+        if record["kind"] == "work":
+            reason = _work_verdict(record)
+        else:
+            reason = None if _snapshot_intact(record) else "changed since the review"
         if reason is not None:
             outcomes.append((str(path), f"kept: {reason}"))
             continue

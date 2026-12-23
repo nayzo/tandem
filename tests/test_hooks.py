@@ -77,3 +77,18 @@ def test_proactive_context_names_the_limits():
     for word in ("decisions", "production", "secrets", "without tandem", "cross-review", "explicit"):
         assert word in text
     assert len(text.splitlines()) <= 10
+
+
+def test_broken_project_config_injects_nothing(tmp_path, monkeypatch, capsys):
+    repo = tmp_path / "shop"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    overlay = config.config_dir_projects() / "shop.toml"
+    overlay.parent.mkdir(parents=True, exist_ok=True)
+    overlay.write_text('[delegation]\nmode = "off"\n[models]\nefforts = []\n')
+    eco.force(1)
+    payload = json.dumps({"cwd": str(repo)})
+    monkeypatch.setattr("sys.stdin", io.StringIO(payload))
+    hooks.session_start()
+    assert "hookSpecificOutput" not in capsys.readouterr().out
+    assert run_prompt(monkeypatch, capsys, payload) == ""

@@ -69,10 +69,16 @@ flowchart LR
   `.tandem/context.md` come from that commit only (a link into the live checkout is ignored). tandem records every
   worktree it creates with a random token in its git admin folder, and removes only those: `tandem worktree clean`
   never touches a worktree it did not create, one whose run is still going, one with uncommitted or untracked files,
-  one not on its branch, or one whose branch is not merged into the default branch. A `worktree.create` command runs
+  one not on its branch, or one whose branch is not merged into the default branch (the remote one when it exists). A
+  review snapshot someone changed or committed in is kept too. Review worktrees live in a folder only you can read. A `worktree.create` command runs
   without a shell, with placeholders as whole arguments; its output is never shown.
 
 ## What is not enforced
+
+- **Worktree creation runs code you chose.** tandem's own `git worktree add` disables the repository's hooks and
+  fsmonitor, but checkout filters configured for the repository (Git LFS, for example) still run. A
+  `worktree.create` command is your own tool: it runs with your rights, and the git calls it makes run the
+  repository's hooks as usual.
 
 - **Codex does not limit reads.** Its sandbox blocks writes and network, not reading: a Codex delegate can read any
   file your user can, keys in your home directory included, and send it to the model. OpenCode's rules limit reads

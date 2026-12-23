@@ -190,8 +190,9 @@ MODE_MESSAGES = {
 }
 
 
-def _hook_config() -> Config:
-    """The config as it applies to the session's project: the hook's JSON carries its cwd."""
+def _hook_config() -> Config | None:
+    """The config as it applies to the session's project: the hook's JSON carries its cwd. None when the project's
+    config cannot be loaded: then the hooks say nothing, rather than fall back to a mode the project may have lowered."""
     try:
         cwd = json.loads(sys.stdin.read() or "{}").get("cwd")
     except (ValueError, AttributeError):
@@ -200,13 +201,15 @@ def _hook_config() -> Config:
         try:
             return load_config(Path(cwd))
         except Exception:  # noqa: BLE001
-            pass
+            return None
     return load_config(None)
 
 
 def session_start() -> int:
     try:
         config = _hook_config()
+        if config is None:
+            return 0
         from tandem import install
         install.harden_commands()
         root = install.plugin_root()
@@ -236,6 +239,8 @@ def session_start() -> int:
 def prompt_submit() -> int:
     try:
         config = _hook_config()
+        if config is None:
+            return 0
         state = eco.state(config.eco)
         if state.active and config.delegation_mode != "off":
             print(f"[tandem] ECONOMY MODE ON ({state.why}) until {eco.when(state.until)}: delegate with tandem everything "

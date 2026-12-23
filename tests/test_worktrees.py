@@ -215,3 +215,36 @@ def test_clean_keeps_a_work_worktree_whose_run_is_alive(repo):
     path = worktrees.add_branch(repo, "feat/live", _base(repo), "git")  # tip merged and clean, but still in use
     worktrees._update(lambda items: [{**r, "owner_pid": os.getppid()} for r in items])
     assert worktrees.clean(False) == [(str(path), "kept: run in progress")]
+
+
+# --- fixes after the final review --------------------------------------------------------------------------------
+
+def test_modified_review_snapshot_is_kept(repo):
+    path = worktrees.add_detached(repo, _base(repo), worktrees.review_path("touched"))
+    (path / "mine.txt").write_text("user work")
+    assert worktrees.remove(path) is False and path.exists()
+    assert worktrees.clean(False) == [(str(path), "kept: changed since the review")]
+
+
+def test_review_snapshot_with_new_commit_is_kept(repo):
+    path = worktrees.add_detached(repo, _base(repo), worktrees.review_path("committed"))
+    (path / "README").write_text("edited\n")
+    git(path, "commit", "-q", "-am", "edit in snapshot")
+    assert worktrees.clean(False) == [(str(path), "kept: changed since the review")]
+
+
+def test_review_root_is_private(repo):
+    worktrees.add_detached(repo, _base(repo), worktrees.review_path("p"))
+    assert (worktrees.review_path("p").parent.stat().st_mode & 0o777) == 0o700
+
+
+def test_clean_prefers_remote_default_without_origin_head(repo, tmp_path):
+    remote = tmp_path / "remote.git"
+    subprocess.run(["git", "init", "-q", "--bare", str(remote)], check=True)
+    git(repo, "remote", "add", "origin", str(remote))
+    git(repo, "push", "-q", "origin", "main")  # origin/main exists, origin/HEAD is not set
+    path = worktrees.add_branch(repo, "feat/local", _base(repo), "git")
+    (path / "README").write_text("local only\n")
+    git(path, "commit", "-q", "-am", "local")
+    git(repo, "merge", "-q", "--ff-only", "feat/local")  # merged locally, not pushed
+    assert worktrees.clean(False) == [(str(path), "kept: branch not merged into main")]

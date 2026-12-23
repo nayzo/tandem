@@ -118,6 +118,9 @@ def _check_usage(args: argparse.Namespace, project_dir: Path, runner: str = "ope
             raise UsageError(f"session {args.session} not found in tandem's runs")
         if Path(origin.get("dir", "")).resolve() != project_dir or origin.get("mode") != args.mode:
             raise UsageError(f"session {args.session} belongs to {origin.get('mode')} mode in {origin.get('dir')}: resume it there")
+        if commit is None and origin.get("commit"):
+            raise UsageError(f"session {args.session} reviewed commit {str(origin['commit'])[:12]}: resume it with "
+                             f"--ref {origin['commit']}")
         if commit is not None and origin.get("commit") != commit:
             raise UsageError(f"session {args.session} reviewed another commit ({str(origin.get('commit'))[:12]}): "
                              "start a new delegation for this one")
@@ -146,6 +149,8 @@ def _new_worktree_plan(args: argparse.Namespace, project_dir: Path, config) -> t
         return None
     if args.mode != "work":
         raise UsageError("--new-worktree works in work mode only (review mode: --ref)")
+    if args.ref is not None:
+        raise UsageError("--ref works in review mode only (work mode: --new-worktree)")
     if args.session:
         raise UsageError("--new-worktree starts a new delegation: to resume one, pass its worktree with --dir")
     if not args.brief_file.is_file():
@@ -249,7 +254,10 @@ def handle(args: argparse.Namespace) -> int:
     try:
         config = load_config(project_dir)
         plan = _new_worktree_plan(args, project_dir, config)
+        if plan is not None and (args.profile or DEFAULT_PROFILE[args.mode]) not in config.profiles:
+            raise UsageError(f"unknown profile {args.profile!r} (profiles: {', '.join(config.profiles)})")
         if plan is not None and not args.dry_run:
+            _check_runner(config, config.profiles[args.profile or DEFAULT_PROFILE[args.mode]].runner, project_dir)
             try:
                 created = project_dir = worktrees.add_branch(*plan, config.worktree_create)
             except worktrees.WorktreeError as exc:
@@ -265,6 +273,10 @@ def handle(args: argparse.Namespace) -> int:
         account = runner.account_identity(config, subscription)
         ref_repo, ref_commit = _resolve_ref(args, project_dir)
         _check_usage(args, ref_repo or project_dir, runner_name, provider, account, ref_commit)
+        try:
+            brief = args.brief_file.read_text()
+        except (OSError, UnicodeDecodeError) as exc:
+            raise UsageError(f"cannot read --brief-file {args.brief_file} ({type(exc).__name__}): it must be UTF-8 text") from None
         _check_runner(config, runner_name, project_dir)
         if subscription and not chatgpt_login(get_adapter("codex").binary(config)):
             raise UsageError("this profile uses your ChatGPT subscription but Codex is not logged in with ChatGPT: "
@@ -324,14 +336,13 @@ def handle(args: argparse.Namespace) -> int:
         _kept(created)
         return UNREACHABLE
 
-    print(f"RUN_DIR={run_dir}", flush=True)
-    if created is not None:
-        print(f"WORKTREE={created} HEAD={plan[2]}", flush=True)
     result = None
     started = False
     snapshot = None
-    brief = args.brief_file.read_text()
     try:
+        print(f"RUN_DIR={run_dir}", flush=True)
+        if created is not None:
+            print(f"WORKTREE={created} HEAD={plan[2]}", flush=True)
         if ref_commit is not None:
             try:
                 snapshot = worktrees.add_detached(ref_repo, ref_commit, worktrees.review_path(run_dir.name))
