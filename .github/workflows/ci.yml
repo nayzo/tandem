@@ -17,14 +17,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest]
         python: ["3.11", "3.12", "3.13", "3.14"]
-        include:
-          # macOS runners are scarce: one Python version is enough to catch platform differences
-          - os: macos-latest
-            python: "3.13"
-    runs-on: ${{ matrix.os }}
-    # Limits sit on the steps, not the job: waiting for a scarce macOS runner must not end in a cancelled run.
+    # macOS runs in macos.yml: its scarce runners must not hold this check on every push.
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
         timeout-minutes: 5

@@ -1,0 +1,25 @@
+name: macOS
+
+# macOS runners are scarce: this runs weekly and by hand before a release, not on every push.
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+        timeout-minutes: 5
+      - uses: actions/setup-python@v6
+        timeout-minutes: 10
+        with:
+          python-version: "3.13"
+      - run: python -m pip install -e ".[dev]"
+        timeout-minutes: 10
+      - run: python -m pytest
+        timeout-minutes: 10
