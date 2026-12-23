@@ -203,28 +203,33 @@ def propose_profiles(catalog: Catalog, review_family: str | None = None) -> tupl
     return {name: {"family": family} for name, family in chosen.items()}, notes
 
 
+def _toml(value: object) -> str:
+    """A TOML basic string: a JSON string literal is one, quotes and backslashes escaped."""
+    return json.dumps(str(value), ensure_ascii=False)
+
+
 def config_text(provider: Provider, profiles: dict[str, dict], language: str, codex_auth: str | None = None) -> str:
     lines = [
         "# tandem configuration. Every key: docs/configuration.md. Secrets stay in the environment or in .env next",
         "# to this file, never here.",
-        f'report_language = "{language}"',
+        f"report_language = {_toml(language)}",
         "",
         "[provider]",
-        f'preset = "{provider.preset}"',
-        f'base_url = "{provider.base_url}"',
-        f'key_env = "{provider.key_env or ""}"',
+        f"preset = {_toml(provider.preset)}",
+        f"base_url = {_toml(provider.base_url)}",
+        f"key_env = {_toml(provider.key_env or '')}",
     ]
     if provider.unreachable_hint:
-        lines.append(f'unreachable_hint = "{provider.unreachable_hint}"')
+        lines.append(f"unreachable_hint = {_toml(provider.unreachable_hint)}")
     lines += ["", "[budget]", "# daily = 5.0          # estimated cost per day, in the provider's currency",
               "# daily_tokens = 2000000", "hard = false", ""]
     if codex_auth:
-        lines += ["[runners.codex]", f'auth = "{codex_auth}"', ""]
+        lines += ["[runners.codex]", f"auth = {_toml(codex_auth)}", ""]
     for name in PROFILE_ORDER:
         values = profiles.get(name, {})
         lines.append(f"[profiles.{name}]")
         for key, value in values.items():
-            lines.append(f'{key} = "{value}"')
+            lines.append(f"{key} = {_toml(value)}")
         lines.append("")
     return "\n".join(lines)
 
@@ -548,7 +553,7 @@ def init(preset: str | None, base_url: str | None, key_env: str | None, language
             print(f"tandem: {exc}", file=sys.stderr)
             return 2
         config_file.parent.mkdir(parents=True, exist_ok=True)
-        config_file.write_text(config_text(provider, profiles, language, codex))
+        fileio.atomic_write(config_file, config_text(provider, profiles, language, codex))
         print(f"config written: {config_file}")
         for name, values in profiles.items():
             print(f"  {name}: {', '.join(f'{k} {v}' for k, v in values.items())}")

@@ -445,3 +445,14 @@ def test_the_launcher_never_replaces_or_removes_a_file_it_did_not_write(provider
     assert launcher.read_text() == "#!/bin/sh\necho mine\n"
     install.uninstall()
     assert launcher.read_text() == "#!/bin/sh\necho mine\n"
+
+
+def test_generated_config_is_valid_toml_whatever_the_values_hold():
+    import tomllib
+    from tandem.config import Provider
+    hint = 'Is the "VPN" on? See C:\\vpn\\help'
+    text = install.config_text(Provider("litellm", "https://gateway.example.test", "MY_KEY", hint),
+                               {"review": {"model": 'vendor/"odd"-model'}}, "fr")
+    data = tomllib.loads(text)
+    assert data["provider"]["unreachable_hint"] == hint
+    assert data["profiles"]["review"]["model"] == 'vendor/"odd"-model'
