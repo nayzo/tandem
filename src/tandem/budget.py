@@ -39,9 +39,11 @@ def estimate_cost(tokens: dict[str, int], info: ModelInfo) -> float | None:
 
 
 def worst_case_cost(max_tokens: int | None, info: ModelInfo) -> float | None:
+    """Every token at the highest known price: an upper bound whatever the mix turns out to be."""
     if max_tokens is None or info.output_price is None:
         return None
-    return max_tokens * info.output_price / 1_000_000
+    prices = [p for p in (info.input_price, info.output_price, info.cache_price, info.cache_write_price) if p is not None]
+    return max_tokens * max(prices) / 1_000_000
 
 
 def worst_case(profile: Profile, info: ModelInfo) -> tuple[int | None, float | None]:

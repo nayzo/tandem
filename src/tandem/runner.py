@@ -51,6 +51,10 @@ class _TimedOut(Exception):
     pass
 
 
+class _Unmetered(Exception):
+    """A capped run reported a step without usage: max_tokens can no longer be enforced."""
+
+
 class _OverCap(Exception):
     pass
 
@@ -355,6 +359,8 @@ def run(req: RunRequest, run_dir: Path) -> RunResult:
                     open_steps = max(0, open_steps - 1)
                 elif isinstance(update, Unmeasured):
                     unmeasured = True
+                    if req.max_tokens is not None:
+                        raise _Unmetered
                 elif isinstance(update, Tokens):
                     metered = True
                     tokens["input"] += update.input
@@ -382,6 +388,10 @@ def run(req: RunRequest, run_dir: Path) -> RunResult:
     except _TimedOut:
         status = "timeout"
         log(f"STOPPED: timeout of {req.timeout}s reached")
+    except _Unmetered:
+        status = "budget"
+        log(f"STOPPED: the runner reported a step without usage, max_tokens {req.max_tokens} cannot be enforced "
+            "(partial report kept)")
     except _OverCap:
         status = "budget"
         log(f"STOPPED: {budget.total_tokens(tokens)} tokens used, above max_tokens {req.max_tokens} (partial report kept)")

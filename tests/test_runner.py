@@ -220,7 +220,7 @@ def test_stderr_log_stays_bounded(fake, tmp_path, monkeypatch):
 def test_open_step_counts_worst_case(fake, tmp_path, monkeypatch, wait, measured_first):
     events = []
     if measured_first:
-        events += [{"type": "step_start"}, {"type": "step_finish", "part": {"tokens": {"input": 10}}}]
+        events += [{"type": "step_start"}, {"type": "step_finish", "part": {"tokens": {"input": 10, "output": 0}}}]
     events += [{"type": "step_start"}, {"type": "text", "part": {"text": "partial"}}]
     monkeypatch.setenv("FAKE_OPENCODE", "scripted")
     monkeypatch.setenv("FAKE_OPENCODE_EVENTS", json.dumps(events))
@@ -251,7 +251,7 @@ def test_invalid_opencode_usage_counts_worst_case(fake, tmp_path, monkeypatch, p
 
 
 def test_completed_zero_usage_is_measured(fake, tmp_path, monkeypatch):
-    events = [{"type": "step_start"}, {"type": "step_finish", "part": {"tokens": {"input": 0}}},
+    events = [{"type": "step_start"}, {"type": "step_finish", "part": {"tokens": {"input": 0, "output": 0}}},
               {"type": "text", "part": {"text": "answer"}}]
     monkeypatch.setenv("FAKE_OPENCODE", "scripted")
     monkeypatch.setenv("FAKE_OPENCODE_EVENTS", json.dumps(events))
@@ -285,7 +285,7 @@ def test_cache_writes_trigger_token_cap(fake, tmp_path, monkeypatch):
 
 def test_invalid_step_after_measured_step_counts_both(fake, tmp_path, monkeypatch):
     from tandem import budget
-    events = [{"type": "step_start"}, {"type": "step_finish", "part": {"tokens": {"input": 10}}},
+    events = [{"type": "step_start"}, {"type": "step_finish", "part": {"tokens": {"input": 10, "output": 0}}},
               {"type": "step_start"}, {"type": "step_finish", "part": {"tokens": {}}},
               {"type": "text", "part": {"text": "answer"}}]
     monkeypatch.setenv("FAKE_OPENCODE", "scripted")
@@ -307,7 +307,7 @@ def test_invalid_codex_usage_counts_worst_case(fake, tmp_path, monkeypatch, usag
     run_dir = runner.new_run_dir()
     result = runner.run(request(tmp_path, runner="codex", max_tokens=1000), run_dir)
     meta = json.loads((run_dir / "meta.json").read_text())
-    assert result.status == "ok" and meta["unmetered"] and meta["assumed_tokens"] == 1000
+    assert result.status == "budget" and meta["unmetered"] and meta["assumed_tokens"] == 1000
 
 
 def test_an_opencode_error_before_any_step_counts_nothing(fake, tmp_path, monkeypatch):
@@ -316,3 +316,11 @@ def test_an_opencode_error_before_any_step_counts_nothing(fake, tmp_path, monkey
     result = runner.run(request(tmp_path, max_tokens=2000), run_dir)
     assert result.status == "error"
     assert not json.loads((run_dir / "meta.json").read_text()).get("unmetered")
+
+
+def test_a_capped_run_stops_at_the_first_unmeasured_step(fake, tmp_path, monkeypatch):
+    monkeypatch.setenv("FAKE_OPENCODE", "unmeasured-steps")
+    run_dir = runner.new_run_dir("t")
+    result = runner.run(request(tmp_path, max_tokens=1000), run_dir)
+    meta = json.loads((run_dir / "meta.json").read_text())
+    assert result.status == "budget" and meta["unmetered"] is True and meta["assumed_tokens"] == 1000

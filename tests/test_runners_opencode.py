@@ -1,3 +1,4 @@
+import pytest
 from pathlib import Path
 
 from tandem import runner
@@ -51,3 +52,10 @@ def test_command_unchanged(tmp_path):
                        "--file", str(run_dir / "brief.md"), "--", "Follow the instructions in the attached brief.md."]
     assert OC.stdin(req, run_dir) is None
     assert OC.env(req, run_dir)["OPENCODE_DISABLE_PROJECT_CONFIG"] == "1"
+
+
+@pytest.mark.parametrize("tokens", [{"total": 1000, "input": 1}, {"output": 5}, {"input": 3, "cache": {"read": 1}}])
+def test_partial_step_usage_is_not_a_measurement(tokens):
+    from tandem.runners.base import Tokens as T
+    updates = OC.parse({"type": "step_finish", "sessionID": "s", "part": {"tokens": tokens}})
+    assert not any(isinstance(update, T) for update in updates)

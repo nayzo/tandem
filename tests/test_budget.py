@@ -283,3 +283,8 @@ def test_a_reservation_counts_on_its_run_folder_day():
         assert reserved(day=datetime.now().strftime("%Y%m%d-")) == (0, 0.0)
     finally:
         release(other)
+
+
+def test_worst_case_uses_the_highest_known_price():
+    info = ModelInfo("m", "pro", (1,), 1.0, 2.0, True, 1000, None, 0.5, 6.0)
+    assert budget.worst_case_cost(1_000_000, info) == pytest.approx(6.0)

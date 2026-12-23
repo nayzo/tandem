@@ -57,6 +57,12 @@ if mode == "huge-line":
     emit({"type": "text", "sessionID": "ses_fake", "part": {"text": "w" * 30_000}})
 if mode == "event-error":
     emit({"type": "error", "sessionID": "ses_fake", "error": {"name": "UnknownError"}}); sys.exit(0)
+if mode == "unmeasured-steps":
+    emit({"type": "step_start", "sessionID": "ses_fake"})
+    for _ in range(3):
+        emit({"type": "step_finish", "sessionID": "ses_fake", "part": {}})
+        time.sleep(0.05)
+    emit({"type": "text", "sessionID": "ses_fake", "part": {"text": "done"}}); sys.exit(0)
 if mode == "error":
     print("boom", file=sys.stderr); sys.exit(3)
 emit({"type": "step_start", "sessionID": "ses_fake"})

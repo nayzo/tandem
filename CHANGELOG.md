@@ -8,7 +8,10 @@ More reliable usage accounting and configuration updates.
 
 - OpenCode steps interrupted before reporting usage, and invalid or missing usage from either runner, count the
   profile's worst case instead of zero. Completed measurements remain visible in the run record. A provider error
-  before any step started still counts nothing.
+  before any step started still counts nothing. A usage report missing its input or output count is incomplete, not
+  a zero. A run with `max_tokens` stops at the first step reported without usage, since the cap can no longer be
+  enforced.
+- The worst case of a profile is priced at the highest known price of the model (input, output, cache read or write).
 - Cache writes are included in token totals and cost estimates, using the catalog's write price when available.
 - Configuration edits are validated in memory before the file is atomically replaced.
 - CI smoke-tests the installed wheel and its resources in an isolated environment.

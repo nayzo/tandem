@@ -85,7 +85,8 @@ class Codex:
         if kind == "turn.completed":
             usage = event.get("usage")
             keys = ("input_tokens", "cached_input_tokens", "output_tokens")
-            if (not valid_counts(usage, keys) or not any(k in usage for k in keys)
+            # input and output are both billed: a usage without either one is incomplete, not a zero.
+            if (not valid_counts(usage, keys) or "input_tokens" not in usage or "output_tokens" not in usage
                     or ("cached_input_tokens" in usage and "input_tokens" not in usage)
                     or usage.get("cached_input_tokens", 0) > usage.get("input_tokens", 0)):
                 return [Unmeasured()]

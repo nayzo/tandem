@@ -60,7 +60,7 @@ class OpenCode:
             cache = step.get("cache", {}) if isinstance(step, dict) else None
             keys = ("input", "output", "reasoning")
             if (valid_counts(step, (*keys, "total")) and valid_counts(cache, ("read", "write"))
-                    and (any(k in step for k in keys) or any(k in cache for k in ("read", "write")))):
+                    and "input" in step and "output" in step):  # both billed: one alone is an incomplete report
                 updates.append(Tokens(step.get("input", 0), step.get("output", 0), step.get("reasoning", 0),
                                       cache.get("read", 0), cache.get("write", 0)))
             else:
