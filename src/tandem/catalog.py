@@ -62,6 +62,15 @@ def parse_family(model_id: str, pattern: str) -> tuple[str | None, tuple[int, ..
     return match.group("family"), tuple(int(part) for part in match.group("version").split("."))
 
 
+def _price(value: Any) -> float | None:
+    """A price already per million tokens, or None when it is missing, negative, infinite or NaN."""
+    try:
+        price = None if value is None else float(value)
+    except (TypeError, ValueError):
+        return None
+    return None if price is None or not math.isfinite(price) or price < 0 else price
+
+
 def _per_million(value: Any) -> float | None:
     """A price per million tokens, or None when unknown. A negative, infinite or NaN price is read as unknown: it
     would lower the day's spend or break every budget comparison."""
@@ -177,6 +186,8 @@ def _load_cached(identity: str) -> Catalog | None:
     for m in data["models"]:
         m["version"] = tuple(m["version"]) if m.get("version") else None
         m["efforts"] = tuple(m["efforts"]) if m.get("efforts") else None
+        for price in ("input_price", "output_price", "cache_price"):
+            m[price] = _price(m.get(price))  # a cache from an older tandem was written without this check
         models[m["id"]] = ModelInfo(**m)
     return Catalog(models=models, fetched_at=float(data.get("fetched_at", 0)))
 

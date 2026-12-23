@@ -129,3 +129,16 @@ def test_litellm_metadata_forbidden_is_optional(monkeypatch):
 def test_a_negative_or_infinite_price_is_read_as_unknown(value):
     """A negative cost would lower the day's spend; an infinite or NaN one breaks every budget comparison."""
     assert catalog._per_million(value) is None
+
+
+def test_a_cache_written_before_0_4_5_drops_its_invalid_prices(monkeypatch):
+    """An older tandem cached prices without checking them: they are checked again when the cache is read."""
+    cfg = litellm_config(monkeypatch)
+    monkeypatch.setattr(http, "get_json", fake_get({"/v1/models": "litellm_models.json", "/model/info": "litellm_model_info.json"}))
+    load_catalog(cfg)
+    data = json.loads(paths.catalog_file().read_text())
+    for model in data["models"]:
+        model.update(input_price=-1.0, output_price=float("nan"), cache_price=float("inf"))
+    paths.catalog_file().write_text(json.dumps(data))
+    for model in load_catalog(cfg).models.values():
+        assert model.input_price is None and model.output_price is None and model.cache_price is None
