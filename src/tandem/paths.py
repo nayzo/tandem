@@ -20,6 +20,19 @@ def state_dir() -> Path:
     return _xdg("XDG_STATE_HOME", ".local/state")
 
 
+def secure_state_dir() -> None:
+    """The state folder holds runs, budgets, reservations and review snapshots: private to the user (0700), so the
+    files inside need no mode of their own. A folder owned by someone else is left alone. Never raises."""
+    state = state_dir()
+    try:
+        state.mkdir(mode=0o700, parents=True, exist_ok=True)
+        info = state.stat()
+        if info.st_uid == os.getuid() and info.st_mode & 0o077:
+            state.chmod(0o700)
+    except OSError:
+        pass
+
+
 def claude_dir() -> Path:
     """Claude Code's config directory: CLAUDE_CONFIG_DIR when set, else ~/.claude."""
     custom = os.environ.get("CLAUDE_CONFIG_DIR")

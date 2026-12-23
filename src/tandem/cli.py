@@ -7,7 +7,7 @@ import os
 import sys
 from collections.abc import Callable
 
-from tandem import __version__
+from tandem import __version__, paths
 
 Handler = Callable[[argparse.Namespace], int]
 Configure = Callable[[argparse.ArgumentParser], None]
@@ -48,6 +48,7 @@ def main(argv: list[str] | None = None) -> int:
     if argv[:1] == ["--version"]:
         print(f"tandem {__version__}")
         return 0
+    paths.secure_state_dir()
     _load_commands()
     parser = build_parser()
     args = parser.parse_args(argv)

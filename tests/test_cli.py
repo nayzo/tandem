@@ -1,3 +1,5 @@
+import os
+
 from tandem import __version__, cli
 
 
@@ -31,3 +33,16 @@ def test_unexpected_error_is_one_clean_line(monkeypatch, capsys):
     assert cli.main(["boom"]) == 1
     err = capsys.readouterr().err
     assert "internal error" in err and "RuntimeError" in err and "sk-hidden" not in err and "Traceback" not in err
+
+
+def test_state_folder_is_made_private(capsys):
+    from tandem import paths
+    state = paths.state_dir()
+    state.mkdir(parents=True, exist_ok=True)
+    state.chmod(0o755)
+    old = os.umask(0o022)
+    try:
+        cli.main(["runs"])
+    finally:
+        os.umask(old)
+    assert state.stat().st_mode & 0o777 == 0o700
