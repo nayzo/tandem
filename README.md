@@ -10,156 +10,95 @@
   <a href="#install"><img src="https://img.shields.io/badge/Claude%20Code-plugin-d97757" alt="Claude Code plugin"></a>
 </p>
 
-**tandem lets Claude Code hand token-heavy work to another model, and keep the last word.**
-
-Claude is good at deciding and expensive at reading. With tandem, Claude delegates a bounded task (review a large
-diff, map unfamiliar code, write tests in a worktree, give a second opinion) to a model of your provider through
-[OpenCode](https://opencode.ai) or [Codex CLI](https://github.com/openai/codex). It reads a short report, checks what
-matters and decides. The delegate never commits, and every run stays within the budgets you set.
-
-## Contents
-
-- [Install](#install)
-- [Use it](#use-it)
-- [Configure](#configure)
-- [How it works](#how-it-works)
-- [Safety and privacy](#safety-and-privacy)
-- [Troubleshooting](#troubleshooting)
-- [Uninstall](#uninstall)
+Claude is good at deciding and expensive at reading. tandem lets Claude Code hand the reading-heavy part of a task
+(reviewing a big diff, mapping unfamiliar code, writing tests, a second opinion) to another model through
+[OpenCode](https://opencode.ai) or [Codex CLI](https://github.com/openai/codex). Claude reads the report and decides.
+The delegate never commits, and runs stay within your budget.
 
 ## Install
 
-**You need:** Claude Code (terminal, desktop or IDE), Python 3.11+, macOS, Linux or WSL, and one runner:
+You need Claude Code, Python 3.11+, macOS, Linux or WSL, and either OpenCode 1.19+ with an OpenAI-compatible provider
+(LiteLLM, OpenRouter, OpenAI, Ollama...) or Codex CLI (a provider or your ChatGPT subscription).
 
-- [OpenCode](https://opencode.ai) 1.19+ with an API key for an OpenAI-compatible provider (a LiteLLM gateway,
-  OpenRouter, OpenAI, a local Ollama...);
-- or [Codex CLI](https://github.com/openai/codex), with such a provider or your ChatGPT subscription (`codex login`).
-
-tandem runs local programs, so it works in Claude Code only, not in claude.ai chat.
-
-### 1. Store your provider key
-
-Skip this step for a local Ollama or a ChatGPT subscription. The key goes in a file only you can read, never in the
-chat:
+**1. Put your provider key in a private file**, not in the chat (skip it for Ollama or ChatGPT):
 
 ```bash
-(umask 077 && mkdir -p ~/.config/tandem && touch ~/.config/tandem/.env && chmod 600 ~/.config/tandem/.env)
-${EDITOR:-nano} ~/.config/tandem/.env      # one line, e.g. MY_PROVIDER_KEY=sk-...
+(umask 077 && mkdir -p ~/.config/tandem && touch ~/.config/tandem/.env)
+${EDITOR:-nano} ~/.config/tandem/.env      # MY_PROVIDER_KEY=sk-...
 ```
 
-Exporting the variable in your shell profile works too.
-
-### 2. Install the plugin
-
-In Claude Code:
+**2. Install the plugin and set it up**, in Claude Code:
 
 ```text
 /plugin marketplace add nayzo/tandem
 /plugin install tandem@tandem
-```
-
-<details>
-<summary>Without the plugin: the Python package</summary>
-
-For `tandem` in your own terminal, or if you do not use plugins:
-
-```bash
-uv tool install git+https://github.com/nayzo/tandem     # or: pipx install git+https://github.com/nayzo/tandem
-tandem init --hooks                                      # asks for the provider, writes the config, links the skill, installs the status line
-tandem doctor
-```
-
-Use one install for Claude: with the plugin, do not also run `tandem init --hooks` (`tandem doctor` warns when both
-are there). The package alone in your terminal next to the plugin is fine.
-</details>
-
-### 3. Set it up
-
-```text
 /tandem:setup
 ```
 
-Claude asks for your provider (`litellm`, `openrouter`, `openai`, `ollama`, `custom`, or `none` for a ChatGPT
-subscription only), its URL and the name of the variable that holds the key, never the key itself. It then writes
-`~/.config/tandem/config.toml` from the provider's model catalog and installs the status line.
+Setup asks for your provider and the name of the key variable, writes `~/.config/tandem/config.toml` and installs
+the status line. `/tandem:doctor` checks everything afterwards.
 
-### 4. Check
+<details>
+<summary>Without the plugin</summary>
 
-```text
-/tandem:doctor
+```bash
+uv tool install git+https://github.com/nayzo/tandem     # or pipx
+tandem init --hooks
+tandem doctor
 ```
 
-It checks the runners, the provider and what model each profile resolves to, and gives a fix for each problem.
-
-Updates: `/plugin update tandem`. Your config in `~/.config/tandem/` is never touched.
+Don't use both for Claude: with the plugin, skip `tandem init --hooks`.
+</details>
 
 ## Use it
 
-Ask Claude for something worth delegating, in your own words:
+Just ask Claude:
 
 > review this branch with tandem
 >
-> ask the other model where the session cookie is set, in this repo and in ../api
->
 > write the missing tests for src/billing in a worktree, with tandem
 
-The skill tells Claude when a task is worth delegating and how to write the brief. Claude announces each delegation
-with a `tail -f` line to follow it live, then gives you its verdict.
+Claude decides when a task is worth delegating, prints a `tail -f` line to follow the run, then gives its verdict.
 
-**Commands in Claude Code**
-
-| Command | What it does |
+| Command | |
 | --- | --- |
-| `/tandem:review [base]` | cross-review your branch before a pull request: a delegate reviews the whole diff, Claude checks the risky parts, one verdict |
-| `/tandem:doctor` | check everything, with a fix per problem |
-| `/tandem:cost` | what delegations cost today, or this month |
-| `/tandem:eco` | economy mode: Claude delegates more when its own quota runs low |
-| `/tandem:memory` | audit Claude's memory for the project and propose fixes |
-| `/tandem:setup` | first config and status line; run it again after changing provider |
+| `/tandem:review [base]` | cross-review your branch before a pull request |
+| `/tandem:doctor` | check the setup, with a fix for each problem |
+| `/tandem:cost` | what delegations cost today or this month |
+| `/tandem:eco` | economy mode: delegate more when Claude's quota runs low |
+| `/tandem:memory` | audit Claude's memory for the project |
 
-**Status line**
+The status line shows Claude's quota, economy mode, running delegations and today's spend:
 
 ```text
 5h 42% (reset 12:24) | 7d 18% | eco auto | ⇄ gpt-5.2·xhigh (2), 4 today, $0.42/5.00 today
 ```
 
-Claude's quota with its reset time, the economy mode, the running delegations (model and effort of the longest one,
-then how many), and today's estimated spend against your daily budget (yellow from 80 %, red past it). Economy mode
-turns on by itself at 75 % of the 5-hour window or 85 % of the week.
-
-**In a terminal**, `tandem --help` lists every command and `tandem <command> --help` its options. The ones you will
-use most: `tandem doctor`, `tandem cost [--month]`, `tandem runs [--prune DAYS]`, `tandem config show`,
-`tandem configure`.
+In a terminal, `tandem --help` lists every command.
 
 ## Configure
 
-`/tandem:setup` writes a working config. Change it with `tandem configure` (interactive),
-`tandem config set KEY VALUE`, or by editing `~/.config/tandem/config.toml`:
+Setup writes a working config. Change it with `tandem configure`, `tandem config set KEY VALUE`, or by hand:
 
 ```toml
 [provider]
 preset = "litellm"
 base_url = "https://llm-gateway.example.com"
-key_env = "MY_PROVIDER_KEY"         # the name of the variable, never the key
+key_env = "MY_PROVIDER_KEY"         # the variable's name, never the key
 
 [budget]
-daily = 10.0                        # estimated cost per day
-hard = true                         # refuse a delegation over budget
+daily = 10.0
+hard = true
 
 [profiles.review]
-family = "pro"                      # follows the newest "pro" model, never a pricier one
+family = "pro"                      # newest "pro" model, never a pricier one
 max_tokens = 600000
 ```
 
-**Profiles name tasks, not models:** `explore` (cheap, fast), `code` (mechanical work in a worktree), `review` (pull
-requests, audits) and `critical` (second opinion where a wrong answer is expensive). When your provider adds or
-removes models, tandem follows the family you chose, adopts a newer version only if it is not more expensive, and
-proposes the rest in `tandem doctor`.
+Profiles are tasks, not models: `explore`, `code`, `review`, `critical`. Set `runner = "codex"` on a profile to use
+Codex instead of OpenCode.
 
-**OpenCode or Codex**, per profile (`runner = "codex"`): OpenCode limits what the delegate may read; Codex runs in an
-OS sandbox, stronger on writes and network, but it can read any file your user can.
-
-More: [every setting](docs/configuration.md), [providers](docs/providers.md), [a full example](examples/config.toml),
+Details: [configuration](docs/configuration.md), [providers](docs/providers.md), [example](examples/config.toml),
 [shared memory](docs/memory.md).
 
 ## How it works
@@ -188,50 +127,27 @@ sequenceDiagram
     C-->>You: verdict, Claude keeps the last word
 ```
 
-1. Claude writes a brief and runs `tandem delegate` in the background, in `review` mode (read-only) or `work` mode
-   (edits in a linked git worktree only).
-2. tandem picks the model and effort from the profile, checks your allowlists, the daily budget and `max_parallel`,
-   reserves the worst case, and starts the runner with a per-run config.
-3. You follow it live; Claude reads the report, verifies what matters and decides. Durable facts the delegate learned
-   go back to Claude, who alone writes its [memory](docs/memory.md).
+## Safety
 
-## Safety and privacy
+`review` mode is read-only. `work` mode edits only in a linked git worktree and can't commit, push or reach the
+network, but it isn't a sandbox: Claude reviews the whole diff. Your key never shows up in the chat or the logs, and
+tandem talks only to your provider, with no telemetry.
 
-- `review` mode is read-only by allowlist. `work` mode runs only in a linked git worktree and denies commits, pushes,
-  network and secrets, but it is not a sandbox: Claude reviews the whole diff.
-- A repository cannot change models, budgets or permissions. Secret-looking files are refused under OpenCode.
-- Your provider key never appears in the chat, the logs or the reports. tandem has no server and no telemetry: it
-  talks only to the provider you configure.
-- Budgets are estimates from catalog prices, checked before each run.
-
-Read [docs/security.md](docs/security.md) before trusting it with anything, and [docs/privacy.md](docs/privacy.md)
-for exactly what is sent, kept and changed.
+Read [security](docs/security.md) before relying on it, and [privacy](docs/privacy.md) for what is sent and kept.
 
 ## Troubleshooting
 
-- **`needs Python 3.11 or newer`**: macOS ships an older `python3`. Install a recent one (`brew install python` or
-  `uv python install 3.13`), or set `TANDEM_PYTHON=/path/to/python3` in your shell profile.
-- **Provider unreachable (exit 3)**: a VPN or proxy in the way, or a wrong `base_url`; `tandem doctor` shows which.
-  Set `unreachable_hint` in `[provider]` to tell your team what to check.
-- **A delegation is refused**: the message says why (budget, model not allowed, OpenCode too old, a global OpenCode
-  config that sets tandem's agents). `tandem delegate --dry-run ...` shows what would run, without running it.
-- **Nothing happens on `/tandem:*`**: run `tandem doctor`; restart Claude Code after an update.
-- **Windows**: use WSL. Native Windows is not supported (tandem relies on POSIX locks and signals).
-- Unexpected errors print one fixed line; `TANDEM_DEBUG=1` shows the details.
+- **Python too old** (macOS): `brew install python`, or set `TANDEM_PYTHON=/path/to/python3`.
+- **Provider unreachable**: VPN, proxy or `base_url`. `tandem doctor` tells you which.
+- **Delegation refused**: the message says why. `tandem delegate --dry-run ...` shows what would run.
+- **Windows**: use WSL.
+- **Anything else**: `TANDEM_DEBUG=1` shows the full error.
 
 ## Uninstall
 
-1. `tandem uninstall` (from Claude Code: `! tandem uninstall`): gives your own status line back and removes what
-   setup installed.
-2. `/plugin uninstall tandem@tandem`, or `uv tool uninstall tandem-delegate` for the package.
-
-If you removed the plugin first, your status line keeps working: tandem's launcher runs your own line once the plugin
-is gone. Your config (`~/.config/tandem/`) and history (`~/.local/state/tandem/`) stay until you delete them.
-
-## Contributing
-
-See [CONTRIBUTING.md](CONTRIBUTING.md). Security issues: [SECURITY.md](SECURITY.md).
+Run `tandem uninstall` (in Claude Code: `! tandem uninstall`), then `/plugin uninstall tandem@tandem`. Your config
+and history stay in `~/.config/tandem/` and `~/.local/state/tandem/`.
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). Contributions: [CONTRIBUTING.md](CONTRIBUTING.md). Security: [SECURITY.md](SECURITY.md).
