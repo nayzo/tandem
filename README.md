@@ -15,10 +15,14 @@ Claude is good at deciding and expensive at reading. tandem lets Claude Code han
 [OpenCode](https://opencode.ai) or [Codex CLI](https://github.com/openai/codex). Claude reads the report and decides.
 The delegate never commits, and runs stay within your budget.
 
+It works with any model your provider serves: GPT, Gemini, GLM, DeepSeek, Qwen, Kimi, or a local model through
+Ollama. Mix them: a cheap model to explore, a strong one to review.
+
 ## Install
 
 You need Claude Code, Python 3.11+, macOS, Linux or WSL, and either OpenCode 1.19+ with an OpenAI-compatible provider
-(LiteLLM, OpenRouter, OpenAI, Ollama...) or Codex CLI (a provider or your ChatGPT subscription).
+(LiteLLM, OpenRouter, OpenAI, Ollama...) or Codex CLI (a provider or your ChatGPT subscription). See
+[providers](docs/providers.md) for each one.
 
 **1. Put your provider key in a private file**, not in the chat (skip it for Ollama or ChatGPT):
 
@@ -148,6 +152,12 @@ Read [security](docs/security.md) before relying on it, and [privacy](docs/priva
 Run `tandem uninstall` (in Claude Code: `! tandem uninstall`), then `/plugin uninstall tandem@tandem`. Your config
 and history stay in `~/.config/tandem/` and `~/.local/state/tandem/`.
 
+## Contributing
+
+Issues and pull requests are welcome: a bug, a provider that misbehaves, a doc that is wrong, an idea. For a large
+change, open an issue first. [CONTRIBUTING.md](CONTRIBUTING.md) explains the setup and the rules. Report security
+issues privately, as [SECURITY.md](SECURITY.md) says.
+
 ## License
 
-[MIT](LICENSE). Contributions: [CONTRIBUTING.md](CONTRIBUTING.md). Security: [SECURITY.md](SECURITY.md).
+[MIT](LICENSE).

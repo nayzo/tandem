@@ -44,6 +44,17 @@ tandem init --yes --preset openrouter --key-env OPENROUTER_API_KEY
 
 OpenRouter ids look like `acme/acme-4.1-fast`; the default `family_pattern` ignores the `acme/` prefix.
 
+One key gives you GPT, Gemini, GLM, DeepSeek, Qwen and others. Ids without a version-family shape, like
+`z-ai/glm-5.4`, are never picked on their own: pin them on a profile.
+
+```toml
+[profiles.explore]
+model = "z-ai/glm-5.4"
+```
+
+The delegate works through tools (read, grep, shell): pick a model that handles tool calls well, and try it on a
+small task first.
+
 ## Codex with a ChatGPT subscription
 
 No API key and no provider needed: install Codex CLI, run `codex login`, then
