@@ -42,17 +42,9 @@ def opencode_user_config() -> Path:
 
 
 def user_agent_overrides() -> list[str]:
-    """Keys the developer's global OpenCode config sets on tandem's agents: they would be merged into every run."""
-    try:
-        data = json.loads(opencode_user_config().read_text())
-    except (OSError, json.JSONDecodeError):
-        return []
-    agents = data.get("agent") or {}
-    found = []
-    for name in AGENTS.values():
-        for key in (agents.get(name) or {}):
-            found.append(f"agent.{name}.{key}")
-    return found
+    """What the global OpenCode configs set on tandem's agents: delegations refuse to run while there is any."""
+    from tandem.opencode_config import agent_overrides
+    return agent_overrides()
 
 
 def _price(value: float | None) -> str:
@@ -118,10 +110,11 @@ def run(config: Config, probe_model: str | None = None, project_dir: Path | None
     else:
         ok = version[:2] >= MIN_OPENCODE
         print(f"  version {'.'.join(map(str, version))}" + ("" if ok else f" (tandem needs {'.'.join(map(str, MIN_OPENCODE))} or later)"))
-        problems += 0 if ok else 1
-    overrides = user_agent_overrides()
+        problems += 0 if ok or not uses_opencode else 1
+    overrides = user_agent_overrides() if uses_opencode else []
     for key in overrides:
-        print(f"  WARNING {opencode_user_config()} sets {key}: it is merged into tandem's runs, remove it")
+        print(f"  WARNING {key}: it is merged into tandem's agents and could drop their permissions; OpenCode "
+              "delegations refuse to run until it is removed")
     problems += len(overrides)
 
     if config.daily_budget is not None or config.daily_token_budget is not None:

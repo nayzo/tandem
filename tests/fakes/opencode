@@ -2,6 +2,8 @@
 """Fake `opencode run`: behaviour chosen by FAKE_OPENCODE (ok, silent, error, big)."""
 import json, os, sys, time
 mode = os.environ.get("FAKE_OPENCODE", "ok")
+if sys.argv[1:2] == ["--version"]:
+    print(os.environ.get("FAKE_OPENCODE_VERSION", "1.19.4")); sys.exit(0)
 if os.environ.get("FAKE_OPENCODE_ARGS"):
     open(os.environ["FAKE_OPENCODE_ARGS"], "w").write(json.dumps({"argv": sys.argv[1:], "content": os.environ.get("OPENCODE_CONFIG_CONTENT"), "disable": os.environ.get("OPENCODE_DISABLE_PROJECT_CONFIG")}))
 if os.environ.get("FAKE_OPENCODE_ENV_DUMP"):

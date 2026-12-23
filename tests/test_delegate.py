@@ -391,3 +391,23 @@ def test_a_record_that_cannot_be_written_keeps_the_reservation(setup, monkeypatc
     monkeypatch.setattr(Path, "write_text", full_disk)
     assert cli.main(["delegate", "--mode", "review", "--dir", str(repo), "--brief-file", str(brief)]) == 1
     assert [entry["pid"] for entry in budget.running(reconcile=False)] == [os.getpid()]
+
+
+def test_a_global_opencode_config_that_touches_tandems_agents_refuses_the_run(setup, capsys):
+    """OpenCode merges the global config into tandem's agents: one V2 field there makes it drop tandem's V1 rules."""
+    repo, brief = setup
+    config_dir = Path(os.environ["HOME"]) / ".config" / "opencode"
+    config_dir.mkdir(parents=True)
+    (config_dir / "opencode.jsonc").write_text(
+        '{\n  // mine\n  "agents": {"tandem-review": {"permissions": [{"action": "shell", "resource": "*", "effect": "allow"}]}},\n}\n')
+    assert cli.main(["delegate", "--mode", "review", "--dir", str(repo), "--brief-file", str(brief)]) == 2
+    err = capsys.readouterr().err
+    assert "tandem-review" in err and "opencode.jsonc" in err
+    assert budget.running(reconcile=False) == []
+
+
+def test_an_opencode_older_than_the_supported_one_refuses_the_run(setup, monkeypatch, capsys):
+    repo, brief = setup
+    monkeypatch.setenv("FAKE_OPENCODE_VERSION", "1.10.0")
+    assert cli.main(["delegate", "--mode", "review", "--dir", str(repo), "--brief-file", str(brief)]) == 2
+    assert "1.19" in capsys.readouterr().err

@@ -68,6 +68,20 @@ def _check_runner(config, runner: str) -> None:
         name = config.codex.binary if runner == "codex" else runner
         hint = " (or set [runners.codex] binary)" if runner == "codex" else ""
         raise UsageError(f"{name} not found on PATH: install it{hint}, then run `tandem doctor`")
+    if runner == "opencode":
+        # The read-only and worktree-only rules hold only on a supported OpenCode, and only if nothing else
+        # configures tandem's agents: checked before any brief leaves the machine.
+        from tandem.doctor import MIN_OPENCODE, opencode_version
+        from tandem.opencode_config import agent_overrides
+        version = opencode_version()
+        needed = ".".join(map(str, MIN_OPENCODE))
+        if version is None or version[:2] < MIN_OPENCODE:
+            found = "an unknown version" if version is None else ".".join(map(str, version))
+            raise UsageError(f"OpenCode {needed} or later is needed (found {found}): update it, then run `tandem doctor`")
+        overrides = agent_overrides()
+        if overrides:
+            raise UsageError("your OpenCode config sets tandem's agents, which could drop their permissions: remove "
+                             + "; ".join(overrides))
 
 
 def runner_notes(config, runner: str, mode: str) -> list[str]:
