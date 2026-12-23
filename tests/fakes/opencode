@@ -34,6 +34,12 @@ if mode == "leak-escaped":
 if mode == "bad-stderr":
     # invalid UTF-8, then more than a pipe holds: the run blocks unless stderr keeps draining
     sys.stderr.buffer.write(b"\xff\xfe broken\n" + b"y" * 200_000 + b"\n"); sys.stderr.flush()
+if mode == "leak-truncated":
+    key = os.environ.get("TANDEM_TEST_KEY", "")
+    emit({"type": "step_start", "sessionID": "ses_leak"})
+    escaped = "".join(f"\\u{ord(c):04x}" for c in key)
+    print('{"type": "text", "part": {"text": "' + escaped, flush=True)  # cut mid-line: not valid JSON
+    sys.exit(0)
 if mode == "error":
     print("boom", file=sys.stderr); sys.exit(3)
 emit({"type": "step_start", "sessionID": "ses_fake"})

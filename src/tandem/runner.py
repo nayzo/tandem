@@ -275,7 +275,9 @@ def run(req: RunRequest, run_dir: Path) -> RunResult:
                 # Decoded and cleaned before it is written: a key written with JSON escapes only appears once decoded.
                 event = _cleaned(json.loads(raw), clean)
             except json.JSONDecodeError:
-                events.write(raw + "\n")
+                # Never written raw: a cut line may hold an escaped key that no filter recognises.
+                events.write(json.dumps({"tandem": "line from the runner that is not JSON, not recorded",
+                                         "length": len(raw)}) + "\n")
                 continue
             events.write(json.dumps(event, ensure_ascii=False) + "\n")
             updates = adapter.parse(event) if isinstance(event, dict) else None

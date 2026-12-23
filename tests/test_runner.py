@@ -172,3 +172,19 @@ def test_invalid_utf8_on_stderr_never_stops_the_drain(fake, tmp_path, monkeypatc
     result = runner.run(request(tmp_path, timeout=10), run_dir)
     assert result.status == "ok"
     assert "broken" in (run_dir / "stderr.log").read_text()
+
+
+def test_a_line_that_is_not_json_is_never_written_raw(fake, tmp_path, monkeypatch):
+    """A truncated line may hold an escaped key that no filter recognises: only a fixed marker is kept."""
+    secret = "sk-test-sentinel-trunc-0123456789"
+    monkeypatch.setenv("FAKE_OPENCODE", "leak-truncated")
+    monkeypatch.setenv("TANDEM_TEST_KEY", secret)
+    from tandem import paths
+    cfg = paths.config_dir() / "config.toml"
+    cfg.parent.mkdir(parents=True, exist_ok=True)
+    cfg.write_text('[provider]\nbase_url = "https://gateway.example.test"\nkey_env = "TANDEM_TEST_KEY"\n')
+    run_dir = runner.new_run_dir("t")
+    runner.run(request(tmp_path, config=load_config(None)), run_dir)
+    events = (run_dir / "events.jsonl").read_text()
+    assert "\\u" not in events and secret not in events
+    assert "not JSON" in events
