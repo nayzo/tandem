@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 from pathlib import Path
 
 from tandem.config import Config
@@ -60,21 +59,31 @@ def run_env(config: Config, choice: Choice, mode: str, memory_dir: Path | None =
     }
 
 
-def global_configs() -> list[Path]:
+def global_configs(env: dict[str, str] | None = None, cwd: Path | None = None) -> list[Path]:
     """The OpenCode config files merged into every run: the user's, the system's (Linux and macOS), the directory named
-    by OPENCODE_CONFIG_DIR and the file named by OPENCODE_CONFIG."""
-    dirs = [Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "opencode", Path("/etc/opencode"),
+    by OPENCODE_CONFIG_DIR and the file named by OPENCODE_CONFIG. `env` and `cwd` are the runner's: a relative path
+    is resolved where the runner starts."""
+    env = os.environ if env is None else env
+    base = Path.cwd() if cwd is None else cwd
+
+    def resolve(value: str) -> Path:
+        path = Path(value).expanduser()
+        return path if path.is_absolute() else base / path
+
+    home = Path(env.get("HOME") or Path.home())
+    dirs = [Path(env.get("XDG_CONFIG_HOME") or home / ".config") / "opencode", Path("/etc/opencode"),
             Path("/Library/Application Support/opencode")]
-    if os.environ.get("OPENCODE_CONFIG_DIR"):
-        dirs.append(Path(os.environ["OPENCODE_CONFIG_DIR"]).expanduser())
+    if env.get("OPENCODE_CONFIG_DIR"):
+        dirs.append(resolve(env["OPENCODE_CONFIG_DIR"]))
     found = [folder / name for folder in dirs for name in ("opencode.json", "opencode.jsonc")]
-    if os.environ.get("OPENCODE_CONFIG"):
-        found.append(Path(os.environ["OPENCODE_CONFIG"]).expanduser())
+    if env.get("OPENCODE_CONFIG"):
+        found.append(resolve(env["OPENCODE_CONFIG"]))
     return [path for path in found if path.is_file()]
 
 
-def _loose_json(text: str) -> object:
-    """JSON with comments and trailing commas (JSONC), as OpenCode accepts it."""
+def _strip(text: str, drop) -> str:
+    """Copy `text` outside JSON strings through `drop(text, i)`, which returns where to resume or None to keep the
+    character; strings are copied untouched, escapes included."""
     out, i, in_string = [], 0, False
     while i < len(text):
         char = text[i]
@@ -88,31 +97,54 @@ def _loose_json(text: str) -> object:
         elif char == '"':
             in_string = True
             out.append(char)
-        elif text.startswith("//", i):
-            i = text.find("\n", i)
-            i = len(text) if i < 0 else i
-            continue
-        elif text.startswith("/*", i):
-            end = text.find("*/", i + 2)
-            i = len(text) if end < 0 else end + 2
-            continue
         else:
+            resume = drop(text, i)
+            if resume is not None:
+                i = resume
+                continue
             out.append(char)
         i += 1
-    return json.loads(re.sub(r",(\s*[}\]])", r"\1", "".join(out)))
+    return "".join(out)
 
 
-def agent_overrides() -> list[str]:
+def _comment(text: str, i: int) -> int | None:
+    if text.startswith("//", i):
+        end = text.find("\n", i)
+        return len(text) if end < 0 else end
+    if text.startswith("/*", i):
+        end = text.find("*/", i + 2)
+        return len(text) if end < 0 else end + 2
+    return None
+
+
+def _trailing_comma(text: str, i: int) -> int | None:
+    if text[i] != ",":
+        return None
+    rest = text[i + 1:].lstrip()
+    return i + 1 if rest[:1] in ("}", "]") else None
+
+
+def _loose_json(text: str) -> object:
+    """JSON with comments and trailing commas (JSONC), as OpenCode accepts it. Both are removed outside strings only."""
+    return json.loads(_strip(_strip(text, _comment), _trailing_comma))
+
+
+def agent_overrides(env: dict[str, str] | None = None, cwd: Path | None = None) -> list[str]:
     """What the global OpenCode configs set on tandem's agents. OpenCode merges it into every run, and one V2 field
-    there (`permissions`, `system`...) makes the whole agent read as V2, so tandem's V1 permission rules are dropped."""
+    there (`permissions`, `system`...) makes the whole agent read as V2, so tandem's V1 permission rules are dropped.
+    A file that cannot be read or parsed is reported too: tandem cannot tell it leaves the agents alone."""
     found = []
-    for path in global_configs():
+    for path in global_configs(env, cwd):
         try:
-            data = _loose_json(path.read_text())
-        except (OSError, UnicodeDecodeError, ValueError):
-            text = path.read_text(errors="replace") if path.is_file() else ""
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            found.append(f"{path}: cannot be read, so tandem cannot check it leaves its agents alone")
+            continue
+        try:
+            data = _loose_json(text)
+        except ValueError:
             if any(name in text for name in AGENTS.values()):
-                found.append(f"{path}: unreadable, and it names tandem's agents")
+                found.append(f"{path}: not valid JSON, and it names tandem's agents")
             continue
         if not isinstance(data, dict):
             continue

@@ -60,3 +60,45 @@ def test_repo_config_cannot_widen_agent(monkeypatch, tmp_path):
     bash = resolved["agent"]["tandem-review"]["permission"]["bash"]
     assert "curl *" not in bash
     assert bash["*"] == "deny"
+
+
+def test_loose_json_keeps_strings_that_look_like_comments_or_trailing_commas():
+    from tandem.opencode_config import _loose_json
+    text = '{\n  // comment\n  "a": "x // y", /* block */ "b": ",}", "c": "q\\"uote",\n  "d": [1, 2,],\n}\n'
+    assert _loose_json(text) == {"a": "x // y", "b": ",}", "c": 'q"uote', "d": [1, 2]}
+
+
+def test_an_unreadable_global_config_is_reported_not_crashed_on(monkeypatch, tmp_path):
+    from tandem import opencode_config
+    target = tmp_path / "opencode.json"
+    target.write_text("{}")
+    monkeypatch.setattr(opencode_config, "global_configs", lambda env=None, cwd=None: [target])
+    real = type(target).read_text
+
+    def denied(self, *args, **kwargs):
+        if self == target:
+            raise PermissionError(13, "Permission denied")
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(type(target), "read_text", denied)
+    assert [line for line in opencode_config.agent_overrides() if "cannot be read" in line]
+
+
+def test_a_relative_opencode_config_is_resolved_from_the_project(monkeypatch, tmp_path):
+    """The runner starts in the project: a relative OPENCODE_CONFIG names a file there, not in tandem's cwd."""
+    from tandem import opencode_config
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "oc.json").write_text('{"agent": {"tandem-review": {"model": "x"}}}')
+    monkeypatch.chdir(tmp_path)
+    found = opencode_config.agent_overrides({"OPENCODE_CONFIG": "oc.json"}, project)
+    assert found and "tandem-review" in found[0]
+
+
+def test_an_opencode_version_probe_that_fails_reads_as_unknown(monkeypatch, tmp_path):
+    from tandem import doctor
+    fake = tmp_path / "opencode"
+    fake.write_text("#!/bin/sh\necho 'opencode 9.9.9'\nexit 1\n")
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
+    assert doctor.opencode_version() is None

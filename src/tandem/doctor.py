@@ -29,9 +29,12 @@ def opencode_version() -> tuple[int, ...] | None:
     if not binary:
         return None
     try:
-        out = subprocess.run([binary, "--version"], capture_output=True, text=True, timeout=30).stdout
+        done = subprocess.run([binary, "--version"], capture_output=True, text=True, timeout=10)
     except (OSError, subprocess.TimeoutExpired):
         return None
+    if done.returncode != 0:
+        return None  # a failing probe says nothing about the version
+    out = done.stdout
     match = re.search(r"(\d+)\.(\d+)(?:\.(\d+))?", out)
     return tuple(int(part) for part in match.groups() if part is not None) if match else None
 

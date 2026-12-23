@@ -13,6 +13,7 @@ import time
 from pathlib import Path
 
 from tandem import budget, paths, runner
+from tandem import config as config_module
 from tandem.http import HttpError
 from tandem.catalog import ProviderAuthError, ProviderUnreachable, cached_catalog, load_catalog
 from tandem.config import ConfigError, load_config, project_context
@@ -63,7 +64,7 @@ def session_origin(session: str) -> dict | None:
     return None
 
 
-def _check_runner(config, runner: str) -> None:
+def _check_runner(config, runner: str, project_dir: Path | None = None) -> None:
     if get_adapter(runner).binary(config) is None:
         name = config.codex.binary if runner == "codex" else runner
         hint = " (or set [runners.codex] binary)" if runner == "codex" else ""
@@ -77,8 +78,11 @@ def _check_runner(config, runner: str) -> None:
         needed = ".".join(map(str, MIN_OPENCODE))
         if version is None or version[:2] < MIN_OPENCODE:
             found = "an unknown version" if version is None else ".".join(map(str, version))
-            raise UsageError(f"OpenCode {needed} or later is needed (found {found}): update it, then run `tandem doctor`")
-        overrides = agent_overrides()
+            raise UsageError(f"OpenCode {needed} or later is needed (found {found}: `opencode --version` must succeed "
+                             "within 10 s): update it, then run `tandem doctor`")
+        # The environment and directory the runner gets: variables from tandem's .env never reach it.
+        env = {name: value for name, value in os.environ.items() if name not in config_module.ENV_FILE_NAMES}
+        overrides = agent_overrides(env, project_dir)
         if overrides:
             raise UsageError("your OpenCode config sets tandem's agents, which could drop their permissions: remove "
                              + "; ".join(overrides))
@@ -196,7 +200,7 @@ def handle(args: argparse.Namespace) -> int:
         provider = "chatgpt-subscription" if subscription else config.provider.base_url
         account = runner.account_identity(config, subscription)
         _check_usage(args, project_dir, runner_name, provider, account)
-        _check_runner(config, runner_name)
+        _check_runner(config, runner_name, project_dir)
         if subscription and not chatgpt_login(get_adapter("codex").binary(config)):
             raise UsageError("this profile uses your ChatGPT subscription but Codex is not logged in with ChatGPT: "
                              "run `codex login`")
