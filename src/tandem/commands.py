@@ -14,7 +14,7 @@ def _delegate_configure(parser: argparse.ArgumentParser) -> None:
     delegate.configure(parser)
 
 
-@command("delegate", "run one delegation through OpenCode (prints RUN_DIR= then RESULT=)", _delegate_configure)
+@command("delegate", "run one delegation through OpenCode or Codex (prints RUN_DIR= then RESULT=)", _delegate_configure)
 def _delegate(args: argparse.Namespace) -> int:
     from tandem import delegate
     return delegate.handle(args)
@@ -73,7 +73,7 @@ def _doctor_configure(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--probe", metavar="MODEL", help="also find which efforts MODEL accepts (a few tiny requests)")
 
 
-@command("doctor", "check OpenCode, the provider, the catalog and what each profile resolves to", _doctor_configure)
+@command("doctor", "check the runners, the provider, the catalog and what each profile resolves to", _doctor_configure)
 def _doctor(args: argparse.Namespace) -> int:
     from tandem import doctor
     from tandem.config import load_config

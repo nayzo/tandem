@@ -22,7 +22,7 @@ flowchart LR
 - **Per-run OpenCode config.** Every delegation gets `OPENCODE_CONFIG_CONTENT` with tandem's agents and
   `OPENCODE_DISABLE_PROJECT_CONFIG=1`. Without the second variable, a repository's own `opencode.json` could add
   permission rules to tandem's agents (verified on OpenCode 1.19). Your global OpenCode config is still merged:
-  `tandem doctor` warns when it sets anything on `tandem-review` or `tandem-work`.
+  a delegation refuses to start while it sets anything on `tandem-review` or `tandem-work`.
 - **Review mode** denies every tool not listed (including future MCP tools), edits, the web and sub-agents. The shell
   is limited to read-only `git` and `gh pr` commands, with redirections, output options and secret-looking paths
   denied after the allowed prefixes, and diff or merge tools that run a program (`difftool`, `mergetool`, `--tool`)

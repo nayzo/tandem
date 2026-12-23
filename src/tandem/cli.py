@@ -28,7 +28,12 @@ def _load_commands() -> None:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="tandem", description="Claude Code orchestrates, other models do bounded work through OpenCode, within budgets you set.")
+    parser = argparse.ArgumentParser(
+        prog="tandem",
+        description="Claude Code orchestrates, other models do bounded work through OpenCode or Codex CLI, within "
+                    "budgets you set.",
+        epilog="Start with `tandem doctor`. Each command has its own --help. Docs: https://github.com/nayzo/tandem",
+    )
     parser.add_argument("--version", action="store_true", help="print the version and exit")
     sub = parser.add_subparsers(dest="command")
     for name, (help_text, configure, handler) in sorted(COMMANDS.items()):
