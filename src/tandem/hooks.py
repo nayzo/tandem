@@ -3,8 +3,11 @@ is swallowed and prints at most one short line.
 
 - statusline: prints the user's own status line (`--wrap "<command>"`) then one tandem line, and records Claude's
   rate limits for the economy mode. Costs no token: only the user sees it.
-- session-start: one systemMessage for the user about the economy mode.
-- prompt-submit: one line for Claude, only while the economy mode is active.
+- session-start: one systemMessage for the user about the delegation and economy modes; in proactive mode, a standing
+  instruction added to Claude's context.
+- prompt-submit: one line for Claude, only while the economy mode is active and delegation is not off.
+
+Both read the hook's JSON for its `cwd`, so a project overlay that lowers the delegation mode applies.
 """
 
 from __future__ import annotations
@@ -17,9 +20,10 @@ import sys
 import time
 import urllib.parse
 from datetime import datetime
+from pathlib import Path
 
 from tandem import budget, eco, paths
-from tandem.config import load_config
+from tandem.config import Config, load_config
 
 GREEN, YELLOW, RED, DIM, RESET = "\033[32m", "\033[33m", "\033[31m", "\033[2m", "\033[0m"
 REACH_CACHE_S = 60
@@ -170,16 +174,49 @@ def statusline(argv: list[str]) -> int:
     return 0
 
 
+PROACTIVE_CONTEXT = """\
+tandem is installed with proactive delegation. Use the tandem skill on your own initiative for a substantial, checkable
+task with a clear gain: exploring unfamiliar code, logs or long documents, comparing options, a second opinion, or
+mechanical code (tests, repetitive refactors) in a worktree. Before opening or updating a pull request, cross-review
+the change once (/tandem:review). On important topics (architecture, security, a hard bug), cross-review: independent
+analyses, then your own verdict. Never delegate decisions, tasks of two or three reads, production, secrets or personal
+data, or the final wording of a commit. Announce each delegation. An explicit request from the user always wins: "with
+tandem" delegates, "without tandem" stops delegation for that request, economy mode included."""
+
+MODE_MESSAGES = {
+    "proactive": "tandem: proactive delegation (change: tandem config set delegation.mode on-demand).",
+    "on-demand": "tandem: delegation on-demand, only when asked or in economy mode.",
+    "off": "tandem: delegation off (tandem config set delegation.mode proactive to turn it on).",
+}
+
+
+def _hook_config() -> Config:
+    """The config as it applies to the session's project: the hook's JSON carries its cwd."""
+    try:
+        cwd = json.loads(sys.stdin.read() or "{}").get("cwd")
+    except (ValueError, AttributeError):
+        cwd = None
+    if isinstance(cwd, str) and cwd and Path(cwd).is_dir():
+        try:
+            return load_config(Path(cwd))
+        except Exception:  # noqa: BLE001
+            pass
+    return load_config(None)
+
+
 def session_start() -> int:
     try:
-        sys.stdin.read()
+        config = _hook_config()
         from tandem import install
         install.harden_commands()
         root = install.plugin_root()
         if root is not None:
             install.refresh_statusline(root)
-        state = eco.state(load_config(None).eco)
-        if state.active:
+        mode = config.delegation_mode
+        state = eco.state(config.eco)
+        if mode == "off":
+            message = ""
+        elif state.active:
             message = f"tandem: economy mode on ({state.why}) until {eco.when(state.until)}: Claude delegates as much as it can."
             if state.source == "forced":
                 message += " Forced by hand: `! tandem eco auto` once the quota is reset."
@@ -187,7 +224,10 @@ def session_start() -> int:
             message = "tandem: economy mode off by hand (`! tandem eco auto` to go back to automatic)."
         else:
             message = "tandem: economy mode automatic (it turns on when Claude's quota runs high). Force it: `! tandem eco on`"
-        print(json.dumps({"systemMessage": message, "suppressOutput": True}))
+        output: dict = {"systemMessage": " ".join(filter(None, (MODE_MESSAGES[mode], message))), "suppressOutput": True}
+        if mode == "proactive":
+            output["hookSpecificOutput"] = {"hookEventName": "SessionStart", "additionalContext": PROACTIVE_CONTEXT}
+        print(json.dumps(output))
     except Exception:  # noqa: BLE001
         pass
     return 0
@@ -195,9 +235,9 @@ def session_start() -> int:
 
 def prompt_submit() -> int:
     try:
-        sys.stdin.read()
-        state = eco.state(load_config(None).eco)
-        if state.active:
+        config = _hook_config()
+        state = eco.state(config.eco)
+        if state.active and config.delegation_mode != "off":
             print(f"[tandem] ECONOMY MODE ON ({state.why}) until {eco.when(state.until)}: delegate with tandem everything "
                   "that can be delegated, medium reads included; verify only the findings that change a decision; "
                   "keep answers short. Decisions and verdicts stay with Claude.")
