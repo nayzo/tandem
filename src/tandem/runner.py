@@ -13,6 +13,7 @@ import re
 import secrets
 import signal
 import subprocess
+import sys
 import threading
 import time
 from dataclasses import dataclass, field
@@ -29,6 +30,7 @@ from tandem.selection import Choice
 
 STARTUP_TIMEOUT_S = 120  # no recognized event in this delay: the stream never started
 STOP_GRACE_S = 10
+GUARD = Path(__file__).with_name("guard.py")
 # Read-only git in review mode: no optional index refresh, no fsmonitor or hook program started by git.
 REVIEW_GIT_ENV = {
     "GIT_OPTIONAL_LOCKS": "0", "GIT_CONFIG_COUNT": "2",
@@ -203,6 +205,8 @@ def run(req: RunRequest, run_dir: Path) -> RunResult:
     (run_dir / "brief.md").write_text(clean(prompt_of(req)))
     adapter = get_adapter(req.runner)
     cmd = adapter.command(req, run_dir)
+    if sys.executable:  # stops the runner's whole group if tandem dies without its own cleanup
+        cmd = [sys.executable, "-I", str(GUARD), str(os.getpid()), "--", *cmd]
     stdin_text = adapter.stdin(req, run_dir)
     env = {**runner_env(req), **adapter.env(req, run_dir)}
     if req.mode == "review":
