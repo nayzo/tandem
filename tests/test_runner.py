@@ -125,6 +125,8 @@ def test_a_key_escaped_in_the_json_is_masked_once_decoded(fake, tmp_path, monkey
     for path in run_dir.iterdir():
         assert secret not in path.read_text(), path.name
     assert secret not in capsys.readouterr().out
+    for line in (run_dir / "events.jsonl").read_text().splitlines():
+        assert secret not in json.dumps(json.loads(line), ensure_ascii=False), "a decoded event holds the key"
 
 
 def test_review_runs_with_read_only_git_env(fake, tmp_path, monkeypatch):

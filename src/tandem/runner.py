@@ -166,7 +166,7 @@ def _cleaned(value: object, clean) -> object:
     if isinstance(value, str):
         return clean(value)
     if isinstance(value, dict):
-        return {key: _cleaned(item, clean) for key, item in value.items()}
+        return {_cleaned(key, clean): _cleaned(item, clean) for key, item in value.items()}
     if isinstance(value, list):
         return [_cleaned(item, clean) for item in value]
     return value
@@ -254,12 +254,13 @@ def run(req: RunRequest, run_dir: Path) -> RunResult:
             raw = clean(raw.strip())
             if not raw:
                 continue
-            events.write(raw + "\n")
             try:
-                event = json.loads(raw)
+                # Decoded and cleaned before it is written: a key written with JSON escapes only appears once decoded.
+                event = _cleaned(json.loads(raw), clean)
             except json.JSONDecodeError:
+                events.write(raw + "\n")
                 continue
-            event = _cleaned(event, clean)  # a key written with JSON escapes only appears once decoded
+            events.write(json.dumps(event, ensure_ascii=False) + "\n")
             updates = adapter.parse(event) if isinstance(event, dict) else None
             if updates is None:
                 continue
