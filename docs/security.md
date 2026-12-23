@@ -90,8 +90,9 @@ flowchart LR
 
 - **A killed tandem does not leave its runner behind.** The runner starts under a small guard process (standard
   library only, started with `python -I`) that stops the runner's whole process group when tandem disappears.
-- **Bounded inputs.** Runner event lines, the kept answer, `events.jsonl`, provider responses, context files and
-  memory notes all have a size limit: past it, tandem skips or cuts and says so, never holds the whole input.
+- **Bounded inputs.** Runner event lines, the kept answer, `events.jsonl`, `stderr.log`, provider responses, context
+  files and memory notes all have a size limit: past it, tandem skips or cuts and says so, never holds the whole
+  input. A context file is never cut, only left out: the key filter needs whole text.
 - **Work mode is not a sandbox.** A project script (`make`, a test runner, a package script) can do anything your user
   can. The guarantee is Claude, and you, reviewing the whole diff before any commit.
 - **Git configuration of the repository still applies** in review mode: a `diff.external` driver or a `textconv`

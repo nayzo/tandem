@@ -52,3 +52,25 @@ def test_runner_and_its_children_stop_when_tandem_is_killed(tmp_path):
 def test_guard_passes_the_exit_code_through():
     done = subprocess.run([sys.executable, "-I", str(GUARD), str(os.getpid()), "--", "sh", "-c", "exit 7"])
     assert done.returncode == 7
+
+
+def test_children_stop_even_when_the_runner_exits_after_tandem_died(tmp_path):
+    pidfile = tmp_path / "child.pid"
+    middle_src = MIDDLE.replace("; wait", "; sleep 0.4")
+    middle = subprocess.Popen([sys.executable, "-c", middle_src, str(GUARD), str(pidfile)], stdout=subprocess.PIPE, text=True)
+    guard_pid = int(middle.stdout.readline())
+    for _ in range(50):
+        if pidfile.exists() and pidfile.read_text().strip():
+            break
+        time.sleep(0.05)
+    child = int(pidfile.read_text())
+    middle.send_signal(signal.SIGKILL)
+    middle.wait()
+    try:
+        assert _gone(child), "a child of the runner outlived tandem and the runner"
+    finally:
+        for pid in (child, guard_pid):
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass

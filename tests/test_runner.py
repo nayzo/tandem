@@ -202,3 +202,14 @@ def test_oversized_runner_output_stays_bounded(fake, tmp_path, monkeypatch):
     answer = (run_dir / "result.md").read_text()
     assert len(answer) < 25_000 and "cut" in answer
     assert "All good." in answer
+    meta = json.loads((run_dir / "meta.json").read_text())
+    assert meta.get("unmetered") is True  # a skipped line may have carried usage: the worst case is counted
+
+
+def test_stderr_log_stays_bounded(fake, tmp_path, monkeypatch):
+    monkeypatch.setenv("FAKE_OPENCODE", "bad-stderr")
+    monkeypatch.setattr(runner, "MAX_STDERR", 5_000)
+    run_dir = runner.new_run_dir("t")
+    result = runner.run(request(tmp_path), run_dir)
+    assert result.status == "ok"
+    assert (run_dir / "stderr.log").stat().st_size < 7_000

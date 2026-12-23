@@ -35,6 +35,7 @@ GUARD = Path(__file__).with_name("guard.py")
 MAX_LINE = 16_000_000  # characters in one event line; a longer line is skipped, never held whole
 MAX_ANSWER = 1_000_000  # characters of answer kept for result.md (the most recent text wins)
 MAX_EVENTS = 200_000_000  # characters written to events.jsonl
+MAX_STDERR = 10_000_000  # characters written to stderr.log; the pipe keeps draining past it
 # Read-only git in review mode: no optional index refresh, no fsmonitor or hook program started by git.
 REVIEW_GIT_ENV = {
     "GIT_OPTIONAL_LOCKS": "0", "GIT_CONFIG_COUNT": "2",
@@ -142,10 +143,16 @@ def _stop(proc: subprocess.Popen | None) -> None:
 def _copy_redacted(source, target, clean) -> None:
     """Drain the runner's stderr continuously (an unread pipe could block it), redacted. A failing log file never stops
     the drain: the line is dropped, the pipe keeps emptying."""
+    written = 0
     try:
-        for line in source:
+        while line := source.readline(65536):  # pieces: one endless line is never held whole
+            if written > MAX_STDERR:
+                continue
             try:
-                target.write(clean(line))
+                # Redacted before the cap cuts anything: the limit applies to what is already clean.
+                text = clean(line)
+                written += len(text)
+                target.write(text if written <= MAX_STDERR else f"\n[tandem: stderr over {MAX_STDERR} characters, rest not recorded]\n")
                 target.flush()
             except (OSError, ValueError):
                 pass
@@ -235,6 +242,7 @@ def run(req: RunRequest, run_dir: Path) -> RunResult:
     tokens = {"input": 0, "output": 0, "reasoning": 0, "cache_read": 0}
     texts: list[str] = []
     answer_cut = False
+    skipped_line = False
     events_written = 0
     session_id = req.session
     status = "error"
@@ -308,6 +316,7 @@ def run(req: RunRequest, run_dir: Path) -> RunResult:
             if not raw:
                 break
             if len(raw) > MAX_LINE and not raw.endswith("\n"):
+                skipped_line = True
                 while (rest := proc.stdout.readline(MAX_LINE)) and not rest.endswith("\n"):
                     pass  # the rest of the line is read and dropped, a piece at a time
                 record(json.dumps({"tandem": f"line from the runner longer than {MAX_LINE} characters, not recorded"}))
@@ -381,11 +390,17 @@ def run(req: RunRequest, run_dir: Path) -> RunResult:
         duration = round(time.monotonic() - started)
         cost = budget.estimate_cost(tokens, req.choice.info)
         try:
-            cut_note = f"[tandem: answer over {MAX_ANSWER} characters, the start was cut]\n\n" if answer_cut else ""
+            cut_note = f"[tandem: answer over {MAX_ANSWER} characters, part of it was cut]\n\n" if answer_cut else ""
             (run_dir / "result.md").write_text(cut_note + "\n\n".join(texts).strip() + "\n")
             meta.update({"status": status, "session_id": session_id, "duration_s": duration, "tokens": tokens,
                          "cost": cost})
-            if adapter.usage_at_end and not metered and seen_event:
+            if skipped_line:
+                # A skipped line may have carried usage: the measured total can be short, count the worst case.
+                meta["unmetered"] = True
+                meta["assumed_tokens"] = req.max_tokens
+                meta["assumed_cost"] = budget.worst_case_cost(req.max_tokens, req.choice.info)
+                log("a runner line was too long to read: the profile's max_tokens is counted for today")
+            elif adapter.usage_at_end and not metered and seen_event:
                 # Interrupted before the runner reported its usage: count the worst case, never zero.
                 meta["unmetered"] = True
                 meta["assumed_tokens"] = req.max_tokens

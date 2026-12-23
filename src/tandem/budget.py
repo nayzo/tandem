@@ -102,7 +102,8 @@ def _entry(pid: int) -> Path:
 @contextlib.contextmanager
 def admission_lock():
     """Inter-process lock around 'check running delegations and budget, then reserve'."""
-    paths.state_dir().mkdir(parents=True, exist_ok=True)
+    paths.state_dir().mkdir(mode=0o700, parents=True, exist_ok=True)  # a first delegation creates it private
+    paths.secure_state_dir()
     with open(paths.state_dir() / "admission.lock", "w") as handle:
         fcntl.flock(handle, fcntl.LOCK_EX)
         try:
@@ -178,7 +179,11 @@ def running(reconcile: bool = True) -> list[dict]:
 
 
 def _started_on(entry: dict, day: str) -> bool:
-    """A delegation's spend belongs to the day it started; one without a start time counts (the safe side)."""
+    """A delegation's spend belongs to the day it started, the day its run folder is named after (where its final
+    record will be counted); one with neither counts (the safe side)."""
+    name = Path(entry.get("run_dir") or "").name
+    if len(name) >= 9 and name[:8].isdigit() and name[8] == "-":
+        return name[:9] == day
     try:
         return datetime.fromtimestamp(float(entry["started"])).strftime("%Y%m%d-") == day
     except (KeyError, TypeError, ValueError, OverflowError, OSError):

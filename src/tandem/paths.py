@@ -22,10 +22,10 @@ def state_dir() -> Path:
 
 def secure_state_dir() -> None:
     """The state folder holds runs, budgets, reservations and review snapshots: private to the user (0700), so the
-    files inside need no mode of their own. A folder owned by someone else is left alone. Never raises."""
+    files inside need no mode of their own. Never creates it (a dry run writes nothing); a folder owned by someone
+    else is left alone. Never raises."""
     state = state_dir()
     try:
-        state.mkdir(mode=0o700, parents=True, exist_ok=True)
         info = state.stat()
         if info.st_uid == os.getuid() and info.st_mode & 0o077:
             state.chmod(0o700)

@@ -200,7 +200,7 @@ def test_check_counts_a_run_whose_report_appears_between_the_two_reads(monkeypat
     config = load_config(None)
     info = ModelInfo("m", "pro", (1,), 1.0, 1000.0, True, 1000)
     choice = Choice("m", "high", "family", info, ())
-    run_dir = paths.runs_dir() / "20991231-000004-995-abcdef"
+    run_dir = paths.runs_dir() / f"{datetime.now():%Y%m%d}-000004-995-abcdef"  # started today
     run_dir.mkdir(parents=True)
     budget.reserve(os.getppid(), 1000, 2.0, {"run_dir": str(run_dir)})
     real = budget._spent
@@ -247,5 +247,15 @@ def test_a_reservation_started_yesterday_does_not_count_today():
         reserve(other, 100000, 1.5, {"started": time.time()})
         with pytest.raises(BudgetExceeded):
             check(cfg, cfg.profiles["review"], choice, over_budget=False)
+    finally:
+        release(other)
+
+
+def test_a_reservation_counts_on_its_run_folder_day():
+    other = os.getppid()
+    yesterday = datetime.fromtimestamp(time.time() - 86400).strftime("%Y%m%d-%H%M%S")
+    reserve(other, 1000, 0.5, {"started": time.time(), "run_dir": str(paths.runs_dir() / f"{yesterday}-1-abc")})
+    try:
+        assert reserved(day=datetime.now().strftime("%Y%m%d-")) == (0, 0.0)
     finally:
         release(other)

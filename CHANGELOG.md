@@ -11,10 +11,11 @@ Hardening from the remaining items of the security review.
 - A delegation that started before midnight no longer counts against the next day's budget. It still counts towards
   `max_parallel` while it runs.
 - The state folder (`~/.local/state/tandem`: runs, budget, reservations, review snapshots) is made private to your
-  user (0700) at every start.
-- What tandem reads from untrusted sources is bounded: an event line from the runner (a longer one is skipped), the
-  answer kept for `result.md` (its start is cut, with a note), `events.jsonl`, a provider response, a context file
-  (cut, with a warning) and a memory note (reported, not read).
+  user (0700) at every start and when the first delegation creates it.
+- What tandem reads from untrusted sources is bounded: an event line from the runner (a longer one is skipped, and
+  the run then counts the profile's `max_tokens`, since that line may have carried usage), the answer kept for
+  `result.md` (cut, with a note), `events.jsonl`, `stderr.log`, a provider response, a context file (left out, with a
+  warning) and a memory note (reported, not read).
 - The plugin's hooks have a short timeout (10 s at session start, 5 s per message), so a stuck hook never delays
   Claude for long. Hooks installed by `tandem init --hooks` get the same timeouts when first installed; existing ones
   are left as they are.

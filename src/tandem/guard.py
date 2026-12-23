@@ -52,6 +52,8 @@ def main(argv: list[str]) -> int:
         if os.getppid() != parent:  # tandem is gone: this guard was handed to another parent
             _stop_group(child)
             return 1
+    if os.getppid() != parent:  # the runner ended after tandem died: its children have no one left to stop them
+        _stop_group(child)
     return _code(child.returncode)
 
 

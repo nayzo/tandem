@@ -46,3 +46,10 @@ def test_state_folder_is_made_private(capsys):
     finally:
         os.umask(old)
     assert state.stat().st_mode & 0o777 == 0o700
+
+
+def test_making_the_state_private_never_creates_it():
+    from tandem import paths
+    assert not paths.state_dir().exists()
+    paths.secure_state_dir()
+    assert not paths.state_dir().exists()
