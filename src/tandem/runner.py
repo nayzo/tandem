@@ -68,6 +68,7 @@ class RunRequest:
     repo_dir: Path | None = None  # a review of a ref: the repository, while project_dir is its temporary snapshot
     ref: str | None = None
     commit: str | None = None
+    branch: str | None = None  # a work worktree tandem created on this new branch
 
 
 @dataclass
@@ -217,6 +218,8 @@ def run(req: RunRequest, run_dir: Path) -> RunResult:
         "provider": provider_identity(req.config, req.choice),
         "account": req.account or account_identity(req.config, req.choice.rule == "subscription"),
     }
+    if req.branch is not None:
+        meta["branch"] = req.branch
     if req.ref is not None:
         meta.update({"ref": req.ref, "commit": req.commit, "worktree": str(req.project_dir)})
     metered = False

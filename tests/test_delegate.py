@@ -574,3 +574,78 @@ def test_ref_guard_runs_in_the_snapshot(setup, capsys, monkeypatch):
     assert cli.main(_ref_args(repo, brief, "--ref", "HEAD")) == 0
     meta = json.loads((_run_dir(capsys.readouterr().out) / "meta.json").read_text())
     assert Path(meta["worktree"]) in seen
+
+
+# --- work mode in a new worktree ---------------------------------------------------------------------------------
+
+def _work_args(repo, brief, *extra):
+    return ["delegate", "--mode", "work", "--dir", str(repo), "--brief-file", str(brief), *extra]
+
+
+def _worktree_line(out):
+    line = next(l for l in out.splitlines() if l.startswith("WORKTREE="))
+    path, head = line.split(" HEAD=")
+    return Path(path.removeprefix("WORKTREE=")), head
+
+
+def test_new_worktree_created_and_kept(setup, capsys):
+    repo, brief = setup
+    sha = _commit(repo, "one")
+    assert cli.main(_work_args(repo, brief, "--new-worktree", "feat/t")) == 0
+    out = capsys.readouterr().out
+    path, head = _worktree_line(out)
+    assert path.exists() and head == sha and path == repo.parent / "repo-feat-t"
+    meta = json.loads((_run_dir(out) / "meta.json").read_text())
+    assert meta["dir"] == str(path) and meta["branch"] == "feat/t"
+    assert worktrees.records()[0]["kind"] == "work"
+
+
+def test_new_worktree_with_base(setup, capsys):
+    repo, brief = setup
+    first = _commit(repo, "one")
+    _commit(repo, "two")
+    assert cli.main(_work_args(repo, brief, "--new-worktree", "feat/b", "--base", first)) == 0
+    path, head = _worktree_line(capsys.readouterr().out)
+    assert head == first and (path / "README").read_text() == "one\n"
+
+
+def test_new_worktree_invalid_combinations(setup, capsys):
+    repo, brief = setup
+    _commit(repo, "one")
+    review = ["delegate", "--mode", "review", "--dir", str(repo), "--brief-file", str(brief)]
+    assert cli.main([*review, "--new-worktree", "x"]) == 2
+    assert cli.main(_work_args(repo, brief, "--base", "HEAD")) == 2
+    assert cli.main(_work_args(repo, brief, "--new-worktree", "x", "--session", "ses_1")) == 2
+    subprocess.run(["git", "-C", str(repo), "branch", "taken"], check=True)
+    assert cli.main(_work_args(repo, brief, "--new-worktree", "taken")) == 2
+    assert worktrees.records() == [] and budget.running() == []
+
+
+def test_new_worktree_template_without_base_refuses_explicit_base(setup, capsys):
+    repo, brief = setup
+    _commit(repo, "one")
+    cfg = paths.config_dir() / "config.toml"
+    cfg.write_text(cfg.read_text().replace("max_parallel = 1\n", 'max_parallel = 1\n[worktree]\ncreate = "wt create {branch}"\n', 1))
+    assert cli.main(_work_args(repo, brief, "--new-worktree", "feat/w", "--base", "HEAD")) == 2
+    assert "{base}" in capsys.readouterr().err
+
+
+def test_new_worktree_failed_creation_is_exit_1(setup, capsys, tmp_path):
+    repo, brief = setup
+    _commit(repo, "one")
+    tool = tmp_path / "noop"
+    tool.write_text("#!/bin/sh\nexit 0\n")
+    tool.chmod(0o755)
+    cfg = paths.config_dir() / "config.toml"
+    cfg.write_text(cfg.read_text().replace("max_parallel = 1\n", f'max_parallel = 1\n[worktree]\ncreate = "{tool} {{branch}}"\n', 1))
+    assert cli.main(_work_args(repo, brief, "--new-worktree", "feat/n")) == 1
+    assert "did not create" in capsys.readouterr().err
+    assert budget.running() == []
+
+
+def test_new_worktree_dry_run_creates_nothing(setup, capsys):
+    repo, brief = setup
+    _commit(repo, "one")
+    assert cli.main(_work_args(repo, brief, "--new-worktree", "feat/d", "--dry-run")) == 0
+    assert "would create worktree feat/d from HEAD" in capsys.readouterr().out
+    assert worktrees.records() == []

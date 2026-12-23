@@ -40,6 +40,10 @@ def configure(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--effort", help="an effort allowed by your config")
     parser.add_argument("--attach", action="append", default=[], type=Path, help="file to attach (repeatable)")
     parser.add_argument("--session", help="resume an earlier delegation (session id from its meta.json)")
+    parser.add_argument("--new-worktree", metavar="BRANCH",
+                        help="work mode: create this new branch in a new worktree (git, or your [worktree] create "
+                             "command), run there and keep it; --dir is the repository")
+    parser.add_argument("--base", help="with --new-worktree: the commit to start from (default HEAD)")
     parser.add_argument("--ref", help="review mode: review this branch, tag or commit in a temporary worktree, "
                                       "so your checkout and the review never affect each other")
     parser.add_argument("--timeout", type=int, help="seconds (default: the profile's)")
@@ -103,7 +107,7 @@ def _check_usage(args: argparse.Namespace, project_dir: Path, runner: str = "ope
         raise UsageError(f"--dir {project_dir} is not a directory")
     if not args.brief_file.is_file():
         raise UsageError(f"--brief-file {args.brief_file} not found")
-    if args.mode == "work" and not is_linked_worktree(project_dir):
+    if args.mode == "work" and not (args.dry_run and args.new_worktree) and not is_linked_worktree(project_dir):
         raise UsageError("work mode only runs in a linked git worktree (`git worktree add`), never in the main checkout")
     missing = [str(p) for p in args.attach if not p.is_file()]
     if missing:
@@ -134,6 +138,33 @@ def _check_usage(args: argparse.Namespace, project_dir: Path, runner: str = "ope
                              f"this profile runs {runner}: use a profile with the same runner")
 
 
+def _new_worktree_plan(args: argparse.Namespace, project_dir: Path, config) -> tuple[Path, str, str] | None:
+    """For --new-worktree: (repository, branch, base sha), every input checked before anything is created."""
+    if args.base is not None and args.new_worktree is None:
+        raise UsageError("--base goes with --new-worktree")
+    if args.new_worktree is None:
+        return None
+    if args.mode != "work":
+        raise UsageError("--new-worktree works in work mode only (review mode: --ref)")
+    if args.session:
+        raise UsageError("--new-worktree starts a new delegation: to resume one, pass its worktree with --dir")
+    if not args.brief_file.is_file():
+        raise UsageError(f"--brief-file {args.brief_file} not found")
+    missing = [str(p) for p in args.attach if not p.is_file()]
+    if missing:
+        raise UsageError(f"attachment(s) not found: {', '.join(missing)}")
+    if args.base is not None and config.worktree_create != "git" and \
+            not any("{base}" in arg for arg in worktrees.parse_template(config.worktree_create)):
+        raise UsageError("your [worktree] create command has no {base}: it cannot start from --base")
+    try:
+        repo = worktrees.repo_root(project_dir)
+        base = worktrees.resolve_commit(repo, args.base or "HEAD")
+        worktrees.check_branch(repo, args.new_worktree)
+    except worktrees.WorktreeError as exc:
+        raise UsageError(str(exc)) from None
+    return repo, args.new_worktree, base
+
+
 def _resolve_ref(args: argparse.Namespace, project_dir: Path) -> tuple[Path | None, str | None]:
     """For --ref: the repository and the commit, resolved once before anything is created."""
     if args.ref is None:
@@ -145,6 +176,11 @@ def _resolve_ref(args: argparse.Namespace, project_dir: Path) -> tuple[Path | No
         return repo, worktrees.resolve_commit(repo, args.ref)
     except worktrees.WorktreeError as exc:
         raise UsageError(str(exc)) from None
+
+
+def _kept(created: Path | None) -> None:
+    if created is not None:
+        _err(f"the worktree {created} was created and is kept (`tandem worktree clean` removes it once merged)")
 
 
 def _no_userinfo(url: str) -> str:
@@ -209,8 +245,17 @@ def _dry_run(args, config, profile, profile_name, choice, runner_name, subscript
 def handle(args: argparse.Namespace) -> int:
     project_dir = args.dir.expanduser().resolve()
     title = args.title or args.brief_file.stem
+    created = None
     try:
         config = load_config(project_dir)
+        plan = _new_worktree_plan(args, project_dir, config)
+        if plan is not None and not args.dry_run:
+            try:
+                created = project_dir = worktrees.add_branch(*plan, config.worktree_create)
+            except worktrees.WorktreeError as exc:
+                _err(str(exc))
+                return FAILED
+            config = load_config(project_dir)
         profile_name = args.profile or DEFAULT_PROFILE[args.mode]
         if profile_name not in config.profiles:
             raise UsageError(f"unknown profile {profile_name!r} (profiles: {', '.join(config.profiles)})")
@@ -245,6 +290,8 @@ def handle(args: argparse.Namespace) -> int:
             base_warnings.append("the model catalog could not be refreshed: using the cached one")
         warnings = [*base_warnings, *file_warnings, *context_warnings]
         if args.dry_run:
+            if plan is not None:
+                print(f"would create worktree {plan[1]} from {args.base or 'HEAD'} ({plan[2][:12]})")
             if ref_commit is not None:
                 print(f"would review {args.ref} at {ref_commit[:12]} in a temporary worktree "
                       "(rule files read from that commit)")
@@ -262,18 +309,24 @@ def handle(args: argparse.Namespace) -> int:
                             "effort": choice.effort, "runner": runner_name, "started": time.time()})
     except (UsageError, ConfigError, SelectionError, ProviderAuthError) as exc:
         _err(str(exc))
+        _kept(created)
         return USAGE
     except budget.BudgetExceeded as exc:
         _err(str(exc))
+        _kept(created)
         return FAILED
     except ProviderUnreachable as exc:
         _err(str(exc))
+        _kept(created)
         return UNREACHABLE
     except HttpError as exc:
         _err(f"the provider answered with an error ({exc.status}): try again later or run `tandem doctor`")
+        _kept(created)
         return UNREACHABLE
 
     print(f"RUN_DIR={run_dir}", flush=True)
+    if created is not None:
+        print(f"WORKTREE={created} HEAD={plan[2]}", flush=True)
     result = None
     started = False
     snapshot = None
@@ -301,7 +354,7 @@ def handle(args: argparse.Namespace) -> int:
             profile=profile_name, choice=choice, config=config, attachments=files, session=args.session,
             timeout=args.timeout or profile.timeout, project_context=context, max_tokens=profile.max_tokens,
             warnings=warnings, runner=runner_name, account=account,
-            repo_dir=ref_repo, ref=args.ref, commit=ref_commit,
+            repo_dir=ref_repo, ref=args.ref, commit=ref_commit, branch=args.new_worktree,
         ), run_dir)
     finally:
         if snapshot is not None and not worktrees.remove(snapshot):
