@@ -235,3 +235,29 @@ def test_max_tokens_must_be_positive(value):
     write_user_config(f'[profiles.review]\nmax_tokens = {value}\n')
     with pytest.raises(ConfigError, match="max_tokens"):
         load_config(None)
+
+
+@pytest.mark.parametrize("text, key", [
+    ('[models]\ndeny = "gpt-5"\n', "models.deny"),
+    ('[models]\nallow = "gpt-*"\n', "models.allow"),
+    ('[profiles.review]\nfallback = "pro"\n', "profiles.review.fallback"),
+    ('[context]\nalways_attach = "notes.md"\n', "context.always_attach"),
+])
+def test_a_bare_string_where_a_list_is_expected_is_refused(text, key):
+    """A denylist written as a string would deny one character at a time, so nothing."""
+    write_user_config(text)
+    with pytest.raises(ConfigError, match=key.replace(".", r"\.")):
+        load_config(None)
+
+
+@pytest.mark.parametrize("text, key", [
+    ("[budget]\ndaily = -5\n", "budget.daily"),
+    ("[budget]\ndaily = inf\n", "budget.daily"),
+    ("[budget]\ndaily = nan\n", "budget.daily"),
+    ("[profiles.review]\nmax_price = -1\n", "profiles.review.max_price"),
+    ("[profiles.review]\nmax_price = inf\n", "profiles.review.max_price"),
+])
+def test_money_limits_must_be_finite_and_not_negative(text, key):
+    write_user_config(text)
+    with pytest.raises(ConfigError, match=key.replace(".", r"\.")):
+        load_config(None)

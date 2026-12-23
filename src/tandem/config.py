@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import fnmatch
+import math
 import os
 import re
 import subprocess
@@ -238,6 +239,19 @@ SECRET_PATTERNS = (
 )
 
 
+def _amount(dotted: str, value: Any) -> float | None:
+    """A money limit: finite and not negative, or a budget comparison means nothing."""
+    if value is None:
+        return None
+    try:
+        amount = float(value)
+    except (TypeError, ValueError):
+        raise ConfigError(f"{dotted} must be a number") from None
+    if not math.isfinite(amount) or amount < 0:
+        raise ConfigError(f"{dotted} must be a finite number, 0 or more")
+    return amount
+
+
 def _positive(profile: str, value: Any) -> int | None:
     if value is None:
         return None
@@ -412,9 +426,9 @@ def _profile(name: str, data: dict[str, Any], efforts: tuple[str, ...], codex: C
             pick=pick,
             effort=effort,
             timeout=int(data.get("timeout", 2400)),
-            max_price=float(data["max_price"]) if data.get("max_price") is not None else None,
+            max_price=_amount(f"profiles.{name}.max_price", data.get("max_price")),
             max_tokens=_positive(name, data.get("max_tokens")),
-            fallback=tuple(str(item) for item in data.get("fallback", ())),
+            fallback=_strings(data, f"profiles.{name}.fallback"),
             on_missing=on_missing,
             runner=runner,
         )
@@ -483,10 +497,10 @@ def load_config(project_dir: Path | None) -> Config:
                 unreachable_hint=provider.get("unreachable_hint") or None,
             ),
             profiles={name: _profile(name, values, efforts, codex) for name, values in data.get("profiles", {}).items()},
-            allow=tuple(models.get("allow", ())),
-            deny=tuple(models.get("deny", ())),
+            allow=_strings(models, "models.allow"),
+            deny=_strings(models, "models.deny"),
             efforts=efforts,
-            daily_budget=float(budget["daily"]) if budget.get("daily") is not None else None,
+            daily_budget=_amount("budget.daily", budget.get("daily")),
             daily_token_budget=int(budget["daily_tokens"]) if budget.get("daily_tokens") is not None else None,
             hard_daily_budget=bool(budget.get("hard", False)),
             max_parallel=int(data.get("max_parallel", 4)),
@@ -512,7 +526,7 @@ def load_config(project_dir: Path | None) -> Config:
                 stale_days=int(mem.get("stale_days", 30)),
                 similar=float(mem.get("similar", 0.75)),
             ),
-            always_attach=tuple(str(p) for p in context.get("always_attach", ())),
+            always_attach=_strings(context, "context.always_attach"),
             codex=codex,
             sources=sources,
             warnings=tuple(warnings),
