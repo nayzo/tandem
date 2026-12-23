@@ -7,14 +7,14 @@ import shutil
 from pathlib import Path
 
 from tandem.opencode_config import AGENTS, PROVIDER_ID, run_env
-from tandem.runners.base import Action, Failure, Started, Text, Tokens, Update
+from tandem.runners.base import Action, Failure, Started, StepFinished, StepStarted, Text, Tokens, Unmeasured, Update, valid_counts
 
 EVENT_TYPES = {"step_start", "step_finish", "tool_use", "text", "error"}
 
 
 class OpenCode:
     name = "OpenCode"
-    usage_at_end = False
+    usage_at_end = False  # usage comes per step: an open step is what counts as unmetered
 
     def binary(self, config) -> str | None:
         found = shutil.which("opencode")
@@ -45,16 +45,26 @@ class OpenCode:
         from tandem.runner import describe_tool, short
 
         updates: list[Update] = [Started(event["sessionID"])] if event.get("sessionID") else []
-        part = event.get("part", {}) or {}
+        part = event.get("part")
+        if not isinstance(part, dict):
+            part = {}
         if kind == "tool_use":
             updates.append(Action(describe_tool(part)))
         elif kind == "text" and part.get("text"):
             updates.append(Text(part["text"]))
+        elif kind == "step_start":
+            updates.append(StepStarted())
         elif kind == "step_finish":
-            step = part.get("tokens", {}) or {}
-            updates.append(Tokens(int(step.get("input", 0) or 0), int(step.get("output", 0) or 0),
-                                  int(step.get("reasoning", 0) or 0),
-                                  int((step.get("cache", {}) or {}).get("read", 0) or 0)))
+            updates.append(StepFinished())
+            step = part.get("tokens")
+            cache = step.get("cache", {}) if isinstance(step, dict) else None
+            keys = ("input", "output", "reasoning")
+            if (valid_counts(step, (*keys, "total")) and valid_counts(cache, ("read", "write"))
+                    and (any(k in step for k in keys) or any(k in cache for k in ("read", "write")))):
+                updates.append(Tokens(step.get("input", 0), step.get("output", 0), step.get("reasoning", 0),
+                                      cache.get("read", 0), cache.get("write", 0)))
+            else:
+                updates.append(Unmeasured())
         elif kind == "error":
             updates.append(Failure("OpenCode error: " + short(event.get("error", event), 200)))
         return updates

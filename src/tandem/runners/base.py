@@ -36,6 +36,27 @@ class Tokens:
     output: int
     reasoning: int
     cache_read: int
+    cache_write: int = 0
+
+
+@dataclass(frozen=True)
+class StepStarted:
+    pass
+
+
+@dataclass(frozen=True)
+class StepFinished:
+    pass
+
+
+@dataclass(frozen=True)
+class Unmeasured:
+    pass
+
+
+def valid_counts(data: object, keys: tuple[str, ...]) -> bool:
+    """Absent fields are allowed; present counts must be non-negative integers."""
+    return isinstance(data, dict) and all(type(data[key]) is int and data[key] >= 0 for key in keys if key in data)
 
 
 @dataclass(frozen=True)
@@ -43,7 +64,7 @@ class Failure:
     message: str
 
 
-Update = Started | Action | Text | Tokens | Failure
+Update = Started | Action | Text | Tokens | StepStarted | StepFinished | Unmeasured | Failure
 
 
 class Adapter(Protocol):
@@ -54,7 +75,7 @@ class Adapter(Protocol):
 
     def command(self, req: RunRequest, run_dir: Path) -> list[str]: ...
 
-    usage_at_end: bool  # tokens arrive only when the run completes: an interrupted run is unmetered
+    usage_at_end: bool  # tokens arrive only when the run completes: a run that never reported them is unmetered
 
     def env(self, req: RunRequest, run_dir: Path) -> dict[str, str]: ...
 

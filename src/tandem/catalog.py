@@ -40,6 +40,7 @@ class ModelInfo:
     context: int | None
     efforts: tuple[str, ...] | None = None
     cache_price: float | None = None  # per million cached input tokens; None: billed as input
+    cache_write_price: float | None = None
 
 
 @dataclass(frozen=True)
@@ -112,6 +113,7 @@ def fetch_catalog(provider: Provider, family_pattern: str, key: str | None) -> C
                 "input": _per_million(pricing.get("prompt")),
                 "output": _per_million(pricing.get("completion")),
                 "cache": _per_million(pricing.get("input_cache_read")),
+                "cache_write": _per_million(pricing.get("input_cache_write")),
                 "context": model.get("context_length"),
                 "reasoning": ("reasoning" in params) if isinstance(params, list) else None,
             }
@@ -127,6 +129,7 @@ def fetch_catalog(provider: Provider, family_pattern: str, key: str | None) -> C
                     "input": _per_million(meta.get("input_cost_per_token")),
                     "output": _per_million(meta.get("output_cost_per_token")),
                     "cache": _per_million(meta.get("cache_read_input_token_cost")),
+                    "cache_write": _per_million(meta.get("cache_creation_input_token_cost")),
                     "context": meta.get("max_input_tokens"),
                     "reasoning": meta.get("supports_reasoning"),
                     "mode": meta.get("mode"),
@@ -149,6 +152,7 @@ def fetch_catalog(provider: Provider, family_pattern: str, key: str | None) -> C
             context=entry.get("context"),
             efforts=tuple(e for e, ok in accepted.items() if ok) if accepted else None,
             cache_price=entry.get("cache"),
+            cache_write_price=entry.get("cache_write"),
         )
     return Catalog(models=models, fetched_at=time.time())
 
@@ -186,7 +190,7 @@ def _load_cached(identity: str) -> Catalog | None:
     for m in data["models"]:
         m["version"] = tuple(m["version"]) if m.get("version") else None
         m["efforts"] = tuple(m["efforts"]) if m.get("efforts") else None
-        for price in ("input_price", "output_price", "cache_price"):
+        for price in ("input_price", "output_price", "cache_price", "cache_write_price"):
             m[price] = _price(m.get(price))  # a cache from an older tandem was written without this check
         models[m["id"]] = ModelInfo(**m)
     return Catalog(models=models, fetched_at=float(data.get("fetched_at", 0)))

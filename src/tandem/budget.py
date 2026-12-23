@@ -25,16 +25,17 @@ class BudgetExceeded(Exception):
 
 
 def total_tokens(tokens: dict[str, int]) -> int:
-    return sum(int(tokens.get(k, 0)) for k in ("input", "cache_read", "output", "reasoning"))
+    return sum(int(tokens.get(k, 0)) for k in ("input", "cache_read", "cache_write", "output", "reasoning"))
 
 
 def estimate_cost(tokens: dict[str, int], info: ModelInfo) -> float | None:
     if info.input_price is None or info.output_price is None:
         return None
     cache_price = info.input_price if info.cache_price is None else info.cache_price
+    cache_write_price = info.input_price if info.cache_write_price is None else info.cache_write_price
     writing = int(tokens.get("output", 0)) + int(tokens.get("reasoning", 0))
     return (int(tokens.get("input", 0)) * info.input_price + int(tokens.get("cache_read", 0)) * cache_price
-            + writing * info.output_price) / 1_000_000
+            + int(tokens.get("cache_write", 0)) * cache_write_price + writing * info.output_price) / 1_000_000
 
 
 def worst_case_cost(max_tokens: int | None, info: ModelInfo) -> float | None:
@@ -71,6 +72,10 @@ def _spent(prefix: str) -> tuple[int, float, bool, set[str]]:
         counted.add(str(run))
         tokens += total_tokens(meta.get("tokens") or {})
         if meta.get("unmetered"):
+            if meta.get("cost") is not None:
+                cost += float(meta["cost"])
+            elif total_tokens(meta.get("tokens") or {}) and meta.get("billing") != "subscription":
+                unknown = True
             tokens += int(meta.get("assumed_tokens") or 0)
             if meta.get("assumed_cost") is not None:
                 cost += float(meta["assumed_cost"])

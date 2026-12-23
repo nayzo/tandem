@@ -2,6 +2,17 @@
 
 Release notes with details: https://github.com/nayzo/tandem/releases
 
+## 0.5.2
+
+More reliable usage accounting and configuration updates.
+
+- OpenCode steps interrupted before reporting usage, and invalid or missing usage from either runner, count the
+  profile's worst case instead of zero. Completed measurements remain visible in the run record. A provider error
+  before any step started still counts nothing.
+- Cache writes are included in token totals and cost estimates, using the catalog's write price when available.
+- Configuration edits are validated in memory before the file is atomically replaced.
+- CI smoke-tests the installed wheel and its resources in an isolated environment.
+
 ## 0.5.1
 
 Hardening from the remaining items of the security review.

@@ -11,7 +11,7 @@ import os
 import shutil
 from pathlib import Path
 
-from tandem.runners.base import Action, Failure, Started, Text, Tokens, Update
+from tandem.runners.base import Action, Failure, Started, Text, Tokens, Unmeasured, Update, valid_counts
 
 PROVIDER_ID = "tandem"
 SANDBOX = {"review": "read-only", "work": "workspace-write"}
@@ -83,10 +83,14 @@ class Codex:
         if kind == "thread.started" and event.get("thread_id"):
             return [Started(str(event["thread_id"]))]
         if kind == "turn.completed":
-            usage = event.get("usage", {}) or {}
-            cached = int(usage.get("cached_input_tokens", 0) or 0)
-            return [Tokens(int(usage.get("input_tokens", 0) or 0) - cached, int(usage.get("output_tokens", 0) or 0),
-                           0, cached)]
+            usage = event.get("usage")
+            keys = ("input_tokens", "cached_input_tokens", "output_tokens")
+            if (not valid_counts(usage, keys) or not any(k in usage for k in keys)
+                    or ("cached_input_tokens" in usage and "input_tokens" not in usage)
+                    or usage.get("cached_input_tokens", 0) > usage.get("input_tokens", 0)):
+                return [Unmeasured()]
+            cached = usage.get("cached_input_tokens", 0)
+            return [Tokens(usage.get("input_tokens", 0) - cached, usage.get("output_tokens", 0), 0, cached)]
         if kind == "error":  # Codex retries after these: only turn.failed ends the run in error
             return [Action("warning: " + short(event.get("message", event), 200))]
         if kind == "turn.failed":

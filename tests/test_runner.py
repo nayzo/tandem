@@ -33,7 +33,7 @@ def test_ok_run_records_everything(fake, tmp_path, monkeypatch):
     run_dir = runner.new_run_dir("Check A")
     result = runner.run(request(tmp_path, project_context="Use pytest."), run_dir)
     assert result.status == "ok" and result.session_id == "ses_fake"
-    assert result.tokens == {"input": 1000, "output": 200, "reasoning": 100, "cache_read": 50}
+    assert result.tokens == {"input": 1000, "output": 200, "reasoning": 100, "cache_read": 50, "cache_write": 0}
     assert result.cost == pytest.approx((1050 * 2.0 + 300 * 10.0) / 1e6)
     assert "All good." in (run_dir / "result.md").read_text()
     meta = json.loads((run_dir / "meta.json").read_text())
@@ -213,3 +213,106 @@ def test_stderr_log_stays_bounded(fake, tmp_path, monkeypatch):
     result = runner.run(request(tmp_path), run_dir)
     assert result.status == "ok"
     assert (run_dir / "stderr.log").stat().st_size < 7_000
+
+
+@pytest.mark.parametrize("wait", [False, True])
+@pytest.mark.parametrize("measured_first", [False, True])
+def test_open_step_counts_worst_case(fake, tmp_path, monkeypatch, wait, measured_first):
+    events = []
+    if measured_first:
+        events += [{"type": "step_start"}, {"type": "step_finish", "part": {"tokens": {"input": 10}}}]
+    events += [{"type": "step_start"}, {"type": "text", "part": {"text": "partial"}}]
+    monkeypatch.setenv("FAKE_OPENCODE", "scripted")
+    monkeypatch.setenv("FAKE_OPENCODE_EVENTS", json.dumps(events))
+    if wait:
+        monkeypatch.setenv("FAKE_OPENCODE_WAIT", "1")
+    run_dir = runner.new_run_dir()
+    result = runner.run(request(tmp_path, timeout=1 if wait else 10, max_tokens=1000), run_dir)
+    meta = json.loads((run_dir / "meta.json").read_text())
+    assert result.status == ("timeout" if wait else "ok")
+    assert meta["unmetered"] is True and meta["assumed_tokens"] == 1000
+    assert meta["assumed_cost"] == pytest.approx(0.01)
+    assert meta["tokens"]["input"] == (10 if measured_first else 0)
+
+
+@pytest.mark.parametrize("payload", [None, {}, {"input": None}, {"input": -1}, {"output": 1.5},
+                                    {"input": "12"}, {"input": True}, {"cache": {"read": -1}},
+                                    {"input": 10, "output": -1}])
+def test_invalid_opencode_usage_counts_worst_case(fake, tmp_path, monkeypatch, payload):
+    events = [{"type": "step_start"}, {"type": "step_finish", "part": {"tokens": payload}},
+              {"type": "text", "part": {"text": "answer"}}]
+    monkeypatch.setenv("FAKE_OPENCODE", "scripted")
+    monkeypatch.setenv("FAKE_OPENCODE_EVENTS", json.dumps(events))
+    run_dir = runner.new_run_dir()
+    runner.run(request(tmp_path, max_tokens=1000), run_dir)
+    meta = json.loads((run_dir / "meta.json").read_text())
+    assert meta["unmetered"] is True and meta["assumed_tokens"] == 1000
+    assert sum(meta["tokens"].values()) == 0
+
+
+def test_completed_zero_usage_is_measured(fake, tmp_path, monkeypatch):
+    events = [{"type": "step_start"}, {"type": "step_finish", "part": {"tokens": {"input": 0}}},
+              {"type": "text", "part": {"text": "answer"}}]
+    monkeypatch.setenv("FAKE_OPENCODE", "scripted")
+    monkeypatch.setenv("FAKE_OPENCODE_EVENTS", json.dumps(events))
+    run_dir = runner.new_run_dir()
+    runner.run(request(tmp_path, max_tokens=1000), run_dir)
+    assert not json.loads((run_dir / "meta.json").read_text()).get("unmetered", False)
+
+
+def test_cache_write_is_counted_in_run_and_budget(fake, tmp_path, monkeypatch):
+    from tandem import budget
+    events = [{"type": "step_start"}, {"type": "step_finish", "part": {"tokens": {
+        "total": 180, "input": 100, "output": 20, "reasoning": 10, "cache": {"read": 20, "write": 30}}}},
+        {"type": "text", "part": {"text": "answer"}}]
+    monkeypatch.setenv("FAKE_OPENCODE", "scripted")
+    monkeypatch.setenv("FAKE_OPENCODE_EVENTS", json.dumps(events))
+    run_dir = runner.new_run_dir()
+    result = runner.run(request(tmp_path, max_tokens=1000), run_dir)
+    meta = json.loads((run_dir / "meta.json").read_text())
+    assert meta["tokens"]["cache_write"] == 30
+    assert budget.total_tokens(meta["tokens"]) == 180
+    assert result.cost == pytest.approx((150 * 2 + 30 * 10) / 1_000_000)
+    assert budget.spent_today()[0] == 180
+
+
+def test_cache_writes_trigger_token_cap(fake, tmp_path, monkeypatch):
+    events = [{"type": "step_start"}, {"type": "step_finish", "part": {"tokens": {"cache": {"write": 101}}}}]
+    monkeypatch.setenv("FAKE_OPENCODE", "scripted")
+    monkeypatch.setenv("FAKE_OPENCODE_EVENTS", json.dumps(events))
+    assert runner.run(request(tmp_path, max_tokens=100), runner.new_run_dir()).status == "budget"
+
+
+def test_invalid_step_after_measured_step_counts_both(fake, tmp_path, monkeypatch):
+    from tandem import budget
+    events = [{"type": "step_start"}, {"type": "step_finish", "part": {"tokens": {"input": 10}}},
+              {"type": "step_start"}, {"type": "step_finish", "part": {"tokens": {}}},
+              {"type": "text", "part": {"text": "answer"}}]
+    monkeypatch.setenv("FAKE_OPENCODE", "scripted")
+    monkeypatch.setenv("FAKE_OPENCODE_EVENTS", json.dumps(events))
+    run_dir = runner.new_run_dir()
+    runner.run(request(tmp_path, max_tokens=1000), run_dir)
+    meta = json.loads((run_dir / "meta.json").read_text())
+    assert meta["unmetered"] and meta["tokens"]["input"] == 10
+    assert budget.spent_today() == (1010, pytest.approx(0.01002), False)
+
+
+@pytest.mark.parametrize("usage", [None, {}, {"input_tokens": 10, "cached_input_tokens": 11}])
+def test_invalid_codex_usage_counts_worst_case(fake, tmp_path, monkeypatch, usage):
+    events = [{"type": "thread.started", "thread_id": "test"},
+              {"type": "item.completed", "item": {"type": "agent_message", "text": "answer"}},
+              {"type": "turn.completed", "usage": usage}]
+    monkeypatch.setenv("FAKE_CODEX_MODE", "scripted")
+    monkeypatch.setenv("FAKE_CODEX_EVENTS", json.dumps(events))
+    run_dir = runner.new_run_dir()
+    result = runner.run(request(tmp_path, runner="codex", max_tokens=1000), run_dir)
+    meta = json.loads((run_dir / "meta.json").read_text())
+    assert result.status == "ok" and meta["unmetered"] and meta["assumed_tokens"] == 1000
+
+
+def test_an_opencode_error_before_any_step_counts_nothing(fake, tmp_path, monkeypatch):
+    monkeypatch.setenv("FAKE_OPENCODE", "event-error")
+    run_dir = runner.new_run_dir("t")
+    result = runner.run(request(tmp_path, max_tokens=2000), run_dir)
+    assert result.status == "error"
+    assert not json.loads((run_dir / "meta.json").read_text()).get("unmetered")

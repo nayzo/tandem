@@ -117,7 +117,7 @@ def unset_key(text: str, dotted: str) -> str:
 
 
 def apply(changes: list[tuple[str, Any]]) -> None:
-    """Apply (key, value or UNSET) changes to the user config; restore it and raise ConfigError if invalid."""
+    """Validate (key, value or UNSET) changes before replacing the user config."""
     for dotted, _ in changes:
         check_key(dotted)
     from tandem import fileio
@@ -127,12 +127,11 @@ def apply(changes: list[tuple[str, Any]]) -> None:
         text = before
         for dotted, value in changes:
             text = unset_key(text, dotted) if value is UNSET else set_key(text, dotted, value)
-        fileio.atomic_write(path, text)
         try:
-            load_config(None)
+            load_config(None, user_text=text)
         except (ConfigError, tomllib.TOMLDecodeError, ValueError, TypeError) as exc:
-            fileio.atomic_write(path, before)
             raise ConfigError(str(exc)) from None
+        fileio.atomic_write(path, text)
 
 
 def _choose(question: str, choices: list[str], current: str | None) -> str:

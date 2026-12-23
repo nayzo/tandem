@@ -470,7 +470,7 @@ def _profile(name: str, data: dict[str, Any], efforts: tuple[str, ...], codex: C
         raise ConfigError(f"profile {name}: {exc}") from exc
 
 
-def load_config(project_dir: Path | None) -> Config:
+def load_config(project_dir: Path | None, *, user_text: str | None = None) -> Config:
     load_env_file()
     sources: dict[str, str] = {}
     defaults = tomllib.loads(resources.files("tandem").joinpath("defaults.toml").read_text())
@@ -478,7 +478,13 @@ def load_config(project_dir: Path | None) -> Config:
         sources[key] = "default"
     data: dict[str, Any] = {}
     _merge(data, defaults, {}, "default")
-    user = _read_toml(user_config_file())
+    if user_text is None:
+        user = _read_toml(user_config_file())
+    else:
+        try:
+            user = tomllib.loads(user_text)
+        except tomllib.TOMLDecodeError as exc:
+            raise ConfigError(f"{user_config_file()}: {exc}") from exc
     user.pop("projects", None)
     _merge(data, user, sources, "user")
 

@@ -40,6 +40,30 @@ def test_cached_tokens_use_cache_price_when_known():
     assert estimate_cost({"cache_read": 1_000_000}, PRO) == pytest.approx(2.0)
 
 
+def test_cache_writes_use_catalog_price_or_input_price():
+    from dataclasses import replace
+    assert estimate_cost({"cache_write": 1_000_000}, PRO) == pytest.approx(2.0)
+    assert estimate_cost({"cache_write": 1_000_000}, replace(PRO, cache_write_price=2.5)) == pytest.approx(2.5)
+
+
+def test_unmetered_run_includes_measured_cost_and_assumption():
+    past_run({"input": 100}, 0.2)
+    run = next(paths.runs_dir().iterdir())
+    meta = json.loads((run / "meta.json").read_text())
+    meta.update(unmetered=True, assumed_tokens=1000, assumed_cost=1.0)
+    (run / "meta.json").write_text(json.dumps(meta))
+    assert spent_today() == (1100, 1.2, False)
+
+
+def test_unmetered_run_with_known_assumption_and_no_measured_tokens_is_not_unknown():
+    past_run({}, None)
+    run = next(paths.runs_dir().iterdir())
+    meta = json.loads((run / "meta.json").read_text())
+    meta.update(unmetered=True, assumed_tokens=1000, assumed_cost=1.0)
+    (run / "meta.json").write_text(json.dumps(meta))
+    assert spent_today() == (1000, 1.0, False)
+
+
 def test_unknown_price_returns_none():
     assert estimate_cost({"input": 10, "output": 10}, UNPRICED) is None
 

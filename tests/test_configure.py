@@ -100,6 +100,68 @@ def test_apply_restores_on_value_error():
     assert path.read_text() == BASE
 
 
+def test_invalid_candidate_is_never_visible_during_validation(monkeypatch):
+    path = write()
+    from tandem import fileio
+    real_write = fileio.atomic_write
+    observed = []
+    def observe(path, text):
+        real_write(path, text)
+        observed.append(path.read_text())
+    monkeypatch.setattr(fileio, "atomic_write", observe)
+    with pytest.raises(ConfigError):
+        configure.apply([("profiles.code.runner", "invalid")])
+    assert observed == []
+    assert path.read_text() == BASE
+
+
+def test_overflow_during_candidate_validation_leaves_file_untouched():
+    path = write()
+    with pytest.raises(OverflowError):
+        configure.apply([("max_parallel", float("inf"))])
+    assert path.read_text() == BASE
+
+
+def test_unset_invalid_candidate_never_creates_a_file():
+    path = user_config_file()
+    with pytest.raises(ConfigError):
+        configure.apply([("models.efforts", []), ("max_parallel", configure.UNSET)])
+    assert not path.exists()
+
+
+def test_concurrent_reader_sees_original_during_invalid_validation(monkeypatch):
+    import threading
+    path = write()
+    validating = threading.Event()
+    release = threading.Event()
+    real_load = configure.load_config
+    failures = []
+
+    def delayed_load(*args, **kwargs):
+        validating.set()
+        assert release.wait(5)
+        return real_load(*args, **kwargs)
+
+    def edit():
+        try:
+            configure.apply([("profiles.code.runner", "invalid")])
+        except ConfigError:
+            pass
+        except Exception as exc:
+            failures.append(exc)
+
+    monkeypatch.setattr(configure, "load_config", delayed_load)
+    thread = threading.Thread(target=edit)
+    thread.start()
+    try:
+        assert validating.wait(5)
+        assert path.read_text() == BASE
+    finally:
+        release.set()
+        thread.join(5)
+    assert not thread.is_alive() and not failures and path.read_text() == BASE
+
+
 def test_cli_config_set_delegation_and_worktree(capsys):
     write()
     assert cli.main(["config", "set", "delegation.mode", "on-demand"]) == 0

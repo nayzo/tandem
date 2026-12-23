@@ -46,7 +46,7 @@ def manifest(name):
 
 
 def test_plugin_version_matches_package():
-    assert manifest("plugin.json")["version"] == tandem.__version__ == "0.5.1"
+    assert manifest("plugin.json")["version"] == tandem.__version__ == "0.5.2"
 
 
 def test_skill_and_review_command_follow_0_5():
@@ -188,3 +188,10 @@ def test_every_plugin_hook_has_a_short_timeout():
     hooks = json.loads((ROOT / "hooks" / "hooks.json").read_text())["hooks"]
     timeouts = [h.get("timeout") for entries in hooks.values() for e in entries for h in e["hooks"]]
     assert timeouts and all(isinstance(t, int) and 0 < t <= 15 for t in timeouts)
+
+
+def test_package_ci_runs_the_wheel_smoke_script():
+    workflow = (ROOT / ".github/workflows/ci.yml").read_text()
+    script = ROOT / "scripts" / "smoke_wheel.py"
+    assert script.is_file()
+    assert "python scripts/smoke_wheel.py dist/" in workflow

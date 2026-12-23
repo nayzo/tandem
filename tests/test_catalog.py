@@ -56,6 +56,19 @@ def test_litellm_prices_per_million(monkeypatch):
     assert pro.cache_price == pytest.approx(0.2)
 
 
+def test_catalog_preserves_cache_write_price(monkeypatch):
+    cfg = litellm_config(monkeypatch)
+    def get_json(url, key, timeout=15):
+        if url.endswith("/v1/models"):
+            return {"data": [{"id": "vendor-6.2-pro"}]}
+        return {"data": [{"model_name": "vendor-6.2-pro", "model_info": {
+            "input_cost_per_token": 2e-6, "output_cost_per_token": 10e-6,
+            "cache_creation_input_token_cost": 2.5e-6}}]}
+    monkeypatch.setattr(http, "get_json", get_json)
+    assert load_catalog(cfg).models["vendor-6.2-pro"].cache_write_price == pytest.approx(2.5)
+    assert load_catalog(cfg).models["vendor-6.2-pro"].cache_write_price == pytest.approx(2.5)
+
+
 def test_non_chat_models_dropped(monkeypatch):
     cfg = litellm_config(monkeypatch)
     monkeypatch.setattr(http, "get_json", fake_get({"/v1/models": "litellm_models.json", "/model/info": "litellm_model_info.json"}))

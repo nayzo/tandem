@@ -99,6 +99,18 @@ def test_parse_usage_tokens():
     assert CX.parse(event) == [Tokens(1000, 200, 0, 50)]
 
 
+@pytest.mark.parametrize("usage", [None, {}, {"input_tokens": None}, {"input_tokens": -1},
+                                    {"output_tokens": 0.5}, {"input_tokens": 10, "cached_input_tokens": 11},
+                                    {"cached_input_tokens": 3}])
+def test_invalid_usage_is_not_reported_as_tokens(usage):
+    updates = CX.parse({"type": "turn.completed", "usage": usage})
+    assert not any(isinstance(update, Tokens) for update in updates)
+
+
+def test_zero_usage_is_a_measurement():
+    assert CX.parse({"type": "turn.completed", "usage": {"input_tokens": 0}}) == [Tokens(0, 0, 0, 0)]
+
+
 def test_parse_agent_message():
     assert CX.parse({"type": "item.completed", "item": {"type": "agent_message", "text": "hi"}}) == [Text("hi")]
 

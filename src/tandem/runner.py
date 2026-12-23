@@ -25,7 +25,7 @@ from tandem import config as config_module
 from tandem.config import Config
 from tandem.prompts import preamble
 from tandem.runners import get as get_adapter
-from tandem.runners.base import Action, Failure, Started, Text, Tokens
+from tandem.runners.base import Action, Failure, Started, StepFinished, StepStarted, Text, Tokens, Unmeasured
 from tandem.selection import Choice
 
 STARTUP_TIMEOUT_S = 120  # no recognized event in this delay: the stream never started
@@ -238,8 +238,10 @@ def run(req: RunRequest, run_dir: Path) -> RunResult:
     if req.ref is not None:
         meta.update({"ref": req.ref, "commit": req.commit, "worktree": str(req.project_dir)})
     metered = False
+    unmeasured = False
+    open_steps = 0
     recorded = False
-    tokens = {"input": 0, "output": 0, "reasoning": 0, "cache_read": 0}
+    tokens = {"input": 0, "output": 0, "reasoning": 0, "cache_read": 0, "cache_write": 0}
     texts: list[str] = []
     answer_cut = False
     skipped_line = False
@@ -347,12 +349,19 @@ def run(req: RunRequest, run_dir: Path) -> RunResult:
                 elif isinstance(update, Text) and update.text:
                     keep_answer(clean(update.text))
                     log("answer: " + short(update.text, 100))
+                elif isinstance(update, StepStarted):
+                    open_steps += 1
+                elif isinstance(update, StepFinished):
+                    open_steps = max(0, open_steps - 1)
+                elif isinstance(update, Unmeasured):
+                    unmeasured = True
                 elif isinstance(update, Tokens):
                     metered = True
                     tokens["input"] += update.input
                     tokens["output"] += update.output
                     tokens["reasoning"] += update.reasoning
                     tokens["cache_read"] += update.cache_read
+                    tokens["cache_write"] += update.cache_write
                     if req.max_tokens is not None and budget.total_tokens(tokens) > req.max_tokens:
                         raise _OverCap
                 elif isinstance(update, Failure):
@@ -400,8 +409,8 @@ def run(req: RunRequest, run_dir: Path) -> RunResult:
                 meta["assumed_tokens"] = req.max_tokens
                 meta["assumed_cost"] = budget.worst_case_cost(req.max_tokens, req.choice.info)
                 log("a runner line was too long to read: the profile's max_tokens is counted for today")
-            elif adapter.usage_at_end and not metered and seen_event:
-                # Interrupted before the runner reported its usage: count the worst case, never zero.
+            elif unmeasured or open_steps or (adapter.usage_at_end and seen_event and not metered):
+                # A missing measurement can follow valid steps: preserve those and count the worst case too.
                 meta["unmetered"] = True
                 meta["assumed_tokens"] = req.max_tokens
                 meta["assumed_cost"] = budget.worst_case_cost(req.max_tokens, req.choice.info)
@@ -412,7 +421,8 @@ def run(req: RunRequest, run_dir: Path) -> RunResult:
             status = "error"
             log(f"cannot write the report: {exc}")
         cost_text = "unknown" if cost is None else f"{cost:.4f}"
-        log(f"delegate finished: {status}, {duration}s, tokens in {tokens['input']} (+{tokens['cache_read']} cached), "
+        log(f"delegate finished: {status}, {duration}s, tokens in {tokens['input']} (+{tokens['cache_read']} cache read, "
+            f"+{tokens['cache_write']} cache write), "
             f"out {tokens['output']} (+{tokens['reasoning']} reasoning), estimated cost {cost_text}")
         log(f"{adapter.name} session: {session_id}")
         for handle in (live, events, stderr_log):

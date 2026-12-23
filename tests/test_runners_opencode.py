@@ -4,7 +4,7 @@ from tandem import runner
 from tandem.catalog import ModelInfo
 from tandem.config import load_config
 from tandem.runners import get
-from tandem.runners.base import Action, Started, Text, Tokens
+from tandem.runners.base import Action, Started, StepFinished, Text, Tokens
 from tandem.selection import Choice
 
 PRO = ModelInfo("vendor-6.2-pro", "pro", (6, 2), 2.0, 10.0, True, 900000)
@@ -25,7 +25,7 @@ def test_name():
 
 def test_step_finish_gives_tokens():
     event = {"type": "step_finish", "part": {"tokens": {"input": 10, "output": 2, "reasoning": 1, "cache": {"read": 5}}}}
-    assert OC.parse(event) == [Tokens(10, 2, 1, 5)]
+    assert OC.parse(event) == [StepFinished(), Tokens(10, 2, 1, 5)]
 
 
 def test_tool_use_gives_action():

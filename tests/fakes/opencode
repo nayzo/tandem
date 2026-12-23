@@ -9,6 +9,12 @@ if os.environ.get("FAKE_OPENCODE_ARGS"):
 if os.environ.get("FAKE_OPENCODE_ENV_DUMP"):
     open(os.environ["FAKE_OPENCODE_ENV_DUMP"], "w").write("\n".join(sorted(os.environ)))
 def emit(e): print(json.dumps(e), flush=True)
+if mode == "scripted":
+    for event in json.loads(os.environ["FAKE_OPENCODE_EVENTS"]):
+        emit(event)
+    if os.environ.get("FAKE_OPENCODE_WAIT"):
+        time.sleep(30)
+    sys.exit(0)
 if mode == "silent":
     time.sleep(30); sys.exit(0)
 if mode == "leak":
@@ -49,6 +55,8 @@ if mode == "huge-line":
     sys.stdout.write("z" * 50_000); sys.stdout.flush()  # one line with no separator for a long time
     sys.stdout.write("\n"); sys.stdout.flush()
     emit({"type": "text", "sessionID": "ses_fake", "part": {"text": "w" * 30_000}})
+if mode == "event-error":
+    emit({"type": "error", "sessionID": "ses_fake", "error": {"name": "UnknownError"}}); sys.exit(0)
 if mode == "error":
     print("boom", file=sys.stderr); sys.exit(3)
 emit({"type": "step_start", "sessionID": "ses_fake"})

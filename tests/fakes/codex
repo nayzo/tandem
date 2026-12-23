@@ -20,6 +20,10 @@ if os.environ.get("FAKE_CODEX_TRACE"):
     open(os.environ["FAKE_CODEX_TRACE"], "w").write(json.dumps({"argv": args, "stdin": prompt}))
 mode = os.environ.get("FAKE_CODEX_MODE", "ok")
 def emit(e): print(json.dumps(e), flush=True)
+if mode == "scripted":
+    for event in json.loads(os.environ["FAKE_CODEX_EVENTS"]):
+        emit(event)
+    sys.exit(0)
 if mode == "silent":
     time.sleep(30); sys.exit(0)
 emit({"type": "thread.started", "thread_id": "th_fake"})
