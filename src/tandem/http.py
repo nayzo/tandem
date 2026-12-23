@@ -8,6 +8,9 @@ import urllib.request
 from typing import Any
 
 
+MAX_RESPONSE = 32_000_000  # bytes: a catalog is far smaller; a larger answer is refused, never held whole
+
+
 class Unreachable(Exception):
     """Network failure: DNS, refused connection, timeout, TLS."""
 
@@ -27,7 +30,10 @@ def _request(url: str, key: str | None, body: dict[str, Any] | None, timeout: fl
     request = urllib.request.Request(url, data=data, headers=headers)
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
-            return json.load(response)
+            raw = response.read(MAX_RESPONSE + 1)
+        if len(raw) > MAX_RESPONSE:
+            raise HttpError(200, f"the response is larger than {MAX_RESPONSE} bytes")
+        return json.loads(raw)
     except urllib.error.HTTPError as exc:
         # Masked before the cut: a key cut in half no longer matches and its start would show.
         detail = exc.read(65536).decode(errors="replace").replace("\n", " ")

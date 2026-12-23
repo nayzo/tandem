@@ -156,3 +156,10 @@ def test_quick_check_skips_pairwise_comparisons(tmp_path):
 def test_memory_command_backs_up_safely():
     text = (Path(__file__).parent.parent / "commands" / "memory.md").read_text()
     assert '"' in text.split("tar czf", 1)[1].split("\n", 1)[0] and "%H%M%S" in text and "--attach" in text
+
+
+def test_an_oversized_note_is_reported_not_read(tmp_path, monkeypatch):
+    monkeypatch.setattr(memory, "MAX_NOTE", 1000)
+    index = make(tmp_path, "- [B](big.md) : h\n", {"big.md": note("big", "B", "x" * 5000, kind="project")})
+    report = memory.check(index, MemorySettings())
+    assert any(name == "big.md" and "larger than" in why for name, why in report.unreadable)

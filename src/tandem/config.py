@@ -296,13 +296,21 @@ def repo_file(path: Path, project_dir: Path, snapshot: bool = False) -> tuple[Pa
     return target, None
 
 
+MAX_CONTEXT_FILE = 1_000_000  # bytes read from one context file; the rest is cut with a warning
+
+
 def _read_text(path: Path, warnings: list[str]) -> str:
-    """A context file as text: unreadable is a warning, non-UTF-8 is read with replacement characters."""
+    """A context file as text: unreadable is a warning, non-UTF-8 is read with replacement characters, past
+    MAX_CONTEXT_FILE bytes it is cut (never read whole)."""
     try:
-        raw = path.read_bytes()
+        with path.open("rb") as handle:
+            raw = handle.read(MAX_CONTEXT_FILE + 1)
     except OSError as exc:
         warnings.append(f"ignored {path.name}: {exc.strerror or 'unreadable'}")
         return ""
+    if len(raw) > MAX_CONTEXT_FILE:
+        warnings.append(f"{path.name} is larger than {MAX_CONTEXT_FILE} bytes: only its start is sent")
+        raw = raw[:MAX_CONTEXT_FILE]
     try:
         return raw.decode("utf-8")
     except UnicodeDecodeError:

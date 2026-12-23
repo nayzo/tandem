@@ -82,12 +82,18 @@ def _valid_dates(text: str) -> list[str]:
     return found
 
 
+MAX_NOTE = 1_000_000  # bytes: a larger note is reported, not read
+
+
 def _read(note: Path) -> tuple[str | None, str | None]:
-    """The note's text, and a problem to report: unreadable files are skipped, never fatal."""
+    """The note's text, and a problem to report: unreadable or oversized files are skipped, never fatal."""
     try:
-        raw = note.read_bytes()
+        with note.open("rb") as handle:
+            raw = handle.read(MAX_NOTE + 1)
     except OSError as exc:
         return None, exc.strerror or "unreadable"
+    if len(raw) > MAX_NOTE:
+        return None, f"larger than {MAX_NOTE} bytes, not read"
     try:
         return raw.decode("utf-8"), None
     except UnicodeDecodeError:

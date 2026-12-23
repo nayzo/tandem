@@ -139,3 +139,14 @@ def test_a_repository_whose_name_looks_secret_still_gets_its_files(tmp_path):
     path = repo(tmp_path / "secrets-vault")
     (path / "AGENTS.md").write_text("rules")
     assert attachments(path, [])[0] == [(path / "AGENTS.md").resolve()]
+
+
+def test_an_oversized_context_file_is_cut_with_a_warning(tmp_path, monkeypatch):
+    from tandem import config as config_module
+    from tandem.config import project_context
+    monkeypatch.setattr(config_module, "MAX_CONTEXT_FILE", 1000)
+    path = repo(tmp_path)
+    (path / ".tandem").mkdir()
+    (path / ".tandem" / "context.md").write_text("r" * 5000)
+    text, warnings = project_context(path)
+    assert "r" * 1001 not in text and any("larger than" in w for w in warnings)
