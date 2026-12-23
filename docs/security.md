@@ -88,6 +88,10 @@ flowchart LR
   stopped before it reported its usage is counted at the profile's `max_tokens` (and its price) for the day.
 - **`work_deny` rules apply to OpenCode only.** Codex runs rely on its sandbox; tandem notes it in the live log.
 
+- **A killed tandem does not leave its runner behind.** The runner starts under a small guard process (standard
+  library only, started with `python -I`) that stops the runner's whole process group when tandem disappears.
+- **Bounded inputs.** Runner event lines, the kept answer, `events.jsonl`, provider responses, context files and
+  memory notes all have a size limit: past it, tandem skips or cuts and says so, never holds the whole input.
 - **Work mode is not a sandbox.** A project script (`make`, a test runner, a package script) can do anything your user
   can. The guarantee is Claude, and you, reviewing the whole diff before any commit.
 - **Git configuration of the repository still applies** in review mode: a `diff.external` driver or a `textconv`

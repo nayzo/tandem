@@ -46,7 +46,7 @@ def manifest(name):
 
 
 def test_plugin_version_matches_package():
-    assert manifest("plugin.json")["version"] == tandem.__version__ == "0.5.0"
+    assert manifest("plugin.json")["version"] == tandem.__version__ == "0.5.1"
 
 
 def test_skill_and_review_command_follow_0_5():
