@@ -75,6 +75,7 @@ class RunResult:
     tokens: dict[str, int]
     cost: float | None
     duration_s: int
+    recorded: bool = False  # meta.json written: the spend is counted from it, the reservation can go
 
 
 def short(value: object, limit: int = 140) -> str:
@@ -207,6 +208,7 @@ def run(req: RunRequest, run_dir: Path) -> RunResult:
         "account": req.account or account_identity(req.config, req.choice.rule == "subscription"),
     }
     metered = False
+    recorded = False
     tokens = {"input": 0, "output": 0, "reasoning": 0, "cache_read": 0}
     texts: list[str] = []
     session_id = req.session
@@ -328,6 +330,7 @@ def run(req: RunRequest, run_dir: Path) -> RunResult:
                 meta["assumed_cost"] = budget.worst_case_cost(req.max_tokens, req.choice.info)
                 log("usage not reported by the runner: the profile's max_tokens is counted for today")
             (run_dir / "meta.json").write_text(clean(json.dumps(meta, indent=2, ensure_ascii=False)))
+            recorded = True
         except OSError as exc:
             status = "error"
             log(f"cannot write the report: {exc}")
@@ -338,4 +341,4 @@ def run(req: RunRequest, run_dir: Path) -> RunResult:
         for handle in (live, events, stderr_log):
             if handle is not None and not handle.closed:
                 handle.close()
-    return RunResult(status, run_dir, session_id, tokens, cost, duration)
+    return RunResult(status, run_dir, session_id, tokens, cost, duration, recorded)

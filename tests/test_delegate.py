@@ -376,3 +376,18 @@ def test_resume_refused_when_the_chatgpt_account_is_unknown(setup, monkeypatch, 
     monkeypatch.setattr(runner, "account_identity", lambda config, subscription: "chatgpt:unknown")
     code = cli.main(["delegate", "--mode", "review", "--dir", str(repo), "--brief-file", str(brief), "--session", "ses_fake"])
     assert code == 2 and "account" in capsys.readouterr().err
+
+
+def test_a_record_that_cannot_be_written_keeps_the_reservation(setup, monkeypatch, capsys):
+    """Spend must never vanish: without meta.json the reservation stays, and counts once the process is gone."""
+    repo, brief = setup
+    real = Path.write_text
+
+    def full_disk(self, *args, **kwargs):
+        if self.name == "meta.json":
+            raise OSError(28, "No space left on device")
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "write_text", full_disk)
+    assert cli.main(["delegate", "--mode", "review", "--dir", str(repo), "--brief-file", str(brief)]) == 1
+    assert [entry["pid"] for entry in budget.running(reconcile=False)] == [os.getpid()]

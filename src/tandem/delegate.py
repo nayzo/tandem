@@ -232,6 +232,7 @@ def handle(args: argparse.Namespace) -> int:
         return UNREACHABLE
 
     print(f"RUN_DIR={run_dir}", flush=True)
+    result = None
     try:
         result = runner.run(runner.RunRequest(
             mode=args.mode, project_dir=project_dir, brief=args.brief_file.read_text(), title=title,
@@ -240,6 +241,11 @@ def handle(args: argparse.Namespace) -> int:
             warnings=warnings, runner=runner_name, account=account,
         ), run_dir)
     finally:
-        budget.release(os.getpid())
+        # Without its record the run's spend would be counted nowhere: the reservation stays, and counts as spend
+        # once this process is gone. An exception before the run started leaves nothing to count.
+        if result is None or result.recorded:
+            budget.release(os.getpid())
+        else:
+            _err("the run's record could not be written: its reservation stays counted for today")
     print(f"RESULT={run_dir / 'result.md'}", flush=True)
     return OK if result.status == "ok" else FAILED
