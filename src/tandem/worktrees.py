@@ -227,3 +227,86 @@ def remove(path: Path) -> bool:
         return True
     except Exception:  # noqa: BLE001
         return False
+
+
+# --- clean -------------------------------------------------------------------------------------------------------
+
+def _alive(pid: Any) -> bool:
+    if not isinstance(pid, int) or pid == os.getpid():
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except (PermissionError, OverflowError):
+        return True
+    return True
+
+
+def _default_target(repo: Path) -> tuple[str, str] | None:
+    """(ref to compare with, name to show) of the repository's default branch, or None when unknown."""
+    remote = _out(repo, "symbolic-ref", "--short", "-q", "refs/remotes/origin/HEAD")
+    if remote:
+        return f"refs/remotes/{remote}", remote.removeprefix("origin/")
+    for name in ("main", "master"):
+        if _out(repo, "rev-parse", "--verify", "--quiet", f"refs/heads/{name}"):
+            return f"refs/heads/{name}", name
+    return None
+
+
+def _work_verdict(record: dict[str, Any]) -> str | None:
+    """None when the work worktree can go, else why it stays."""
+    path, repo, branch = Path(record["path"]), Path(record["repo"]), record.get("branch", "")
+    if _out(path, "symbolic-ref", "--short", "-q", "HEAD") != branch:
+        return f"not on branch {branch}"
+    status = _git(path, "status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none")
+    if status.returncode != 0 or status.stdout.strip():
+        return "uncommitted changes"
+    target = _default_target(repo)
+    if target is None:
+        return "default branch unknown"
+    if _git(repo, "merge-base", "--is-ancestor", f"refs/heads/{branch}", target[0]).returncode != 0:
+        return f"branch not merged into {target[1]}"
+    return None
+
+
+def clean(dry_run: bool) -> list[tuple[str, str]]:
+    """Remove the recorded worktrees that can go; say why the others stay. Never touches an unrecorded worktree."""
+    outcomes: list[tuple[str, str]] = []
+    for record in records():
+        path = Path(record["path"])
+        if not path.exists():
+            if not dry_run:
+                forget(path)
+            outcomes.append((str(path), "forgotten: no longer exists"))
+            continue
+        if not is_ours(record):
+            outcomes.append((str(path), "kept: not the worktree tandem created"))
+            continue
+        if _alive(record.get("owner_pid")):
+            outcomes.append((str(path), "kept: run in progress"))
+            continue
+        reason = _work_verdict(record) if record["kind"] == "work" else None
+        if reason is not None:
+            outcomes.append((str(path), f"kept: {reason}"))
+            continue
+        if dry_run:
+            outcomes.append((str(path), "would remove"))
+            continue
+        if not remove(path):
+            outcomes.append((str(path), "kept: git refused to remove it"))
+            continue
+        outcome = "removed"
+        if record["kind"] == "work" and _git(Path(record["repo"]), "branch", "-d", record["branch"]).returncode != 0:
+            outcome = f"removed, branch {record['branch']} kept (git branch -d refused)"
+        outcomes.append((str(path), outcome))
+    return outcomes
+
+
+def list_lines() -> list[str]:
+    lines = []
+    for record in records():
+        what = record.get("branch") or f"{str(record.get('commit', ''))[:12]}"
+        state = "" if Path(record["path"]).exists() else " (gone)"
+        lines.append(f"{record['kind']:<6} {what:<24} {record['path']}{state}")
+    return lines

@@ -136,3 +136,82 @@ def test_checkout_does_not_run_repo_hooks(repo, tmp_path):
     worktrees.add_detached(repo, worktrees.resolve_commit(repo, "HEAD"), worktrees.review_path("run-3"))
     worktrees.add_branch(repo, "feat/h", worktrees.resolve_commit(repo, "HEAD"), "git")
     assert not marker.exists()
+
+
+# --- clean -------------------------------------------------------------------------------------------------------
+
+from tandem import cli  # noqa: E402
+
+
+def _base(repo):
+    return worktrees.resolve_commit(repo, "HEAD")
+
+
+def test_clean_removes_review_and_merged_clean_work(repo):
+    review = worktrees.add_detached(repo, _base(repo), worktrees.review_path("r"))
+    work = worktrees.add_branch(repo, "feat/m", _base(repo), "git")
+    (work / ".gitignore").write_text("*.log\n")
+    git(work, "add", ".gitignore")
+    git(work, "commit", "-q", "-m", "ignore logs")
+    (work / "ignored.log").write_text("x")  # ignored files do not block
+    git(repo, "merge", "-q", "--ff-only", "feat/m")
+    assert sorted(o for _, o in worktrees.clean(False)) == ["removed", "removed"]
+    assert not review.exists() and not work.exists()
+    assert git(repo, "branch", "--list", "feat/m") == "" and worktrees.records() == []
+
+
+def test_clean_keeps_untracked(repo):
+    path = worktrees.add_branch(repo, "feat/u", _base(repo), "git")
+    (path / "new.txt").write_text("x")
+    assert worktrees.clean(False) == [(str(path), "kept: uncommitted changes")]
+    assert path.exists()
+
+
+def test_clean_keeps_unmerged(repo):
+    path = worktrees.add_branch(repo, "feat/n", _base(repo), "git")
+    (path / "README").write_text("changed\n")
+    git(path, "commit", "-q", "-am", "work")
+    assert worktrees.clean(False) == [(str(path), "kept: branch not merged into main")]
+
+
+def test_clean_keeps_other_branch_checked_out(repo):
+    path = worktrees.add_branch(repo, "feat/o", _base(repo), "git")
+    git(path, "checkout", "-q", "--detach")
+    assert worktrees.clean(False) == [(str(path), "kept: not on branch feat/o")]
+
+
+def test_clean_keeps_a_running_review(repo):
+    path = worktrees.add_detached(repo, _base(repo), worktrees.review_path("live"))
+    worktrees._update(lambda items: [{**r, "owner_pid": os.getppid()} for r in items])
+    assert worktrees.clean(False) == [(str(path), "kept: run in progress")]
+
+
+def test_clean_ignores_unrecorded_and_forgets_vanished(repo, tmp_path):
+    manual = tmp_path / "manual"
+    git(repo, "worktree", "add", "-q", "--detach", str(manual), "HEAD")
+    gone = worktrees.add_detached(repo, _base(repo), worktrees.review_path("gone"))
+    git(repo, "worktree", "remove", "--force", str(gone))
+    assert worktrees.clean(False) == [(str(gone), "forgotten: no longer exists")]
+    assert manual.exists() and worktrees.records() == []
+
+
+def test_clean_dry_run_changes_nothing(repo):
+    path = worktrees.add_detached(repo, _base(repo), worktrees.review_path("d"))
+    assert worktrees.clean(True) == [(str(path), "would remove")]
+    assert path.exists() and len(worktrees.records()) == 1
+
+
+def test_cli_worktree_list_and_clean(repo, capsys):
+    path = worktrees.add_detached(repo, _base(repo), worktrees.review_path("c"))
+    assert cli.main(["worktree", "list"]) == 0
+    assert str(path) in capsys.readouterr().out
+    assert cli.main(["worktree", "clean", "--dry-run"]) == 0
+    assert "would remove" in capsys.readouterr().out
+    assert cli.main(["worktree", "clean"]) == 0
+    assert not path.exists()
+
+
+def test_clean_keeps_a_work_worktree_whose_run_is_alive(repo):
+    path = worktrees.add_branch(repo, "feat/live", _base(repo), "git")  # tip merged and clean, but still in use
+    worktrees._update(lambda items: [{**r, "owner_pid": os.getppid()} for r in items])
+    assert worktrees.clean(False) == [(str(path), "kept: run in progress")]

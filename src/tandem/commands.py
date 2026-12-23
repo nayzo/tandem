@@ -33,6 +33,27 @@ def _memory(args: argparse.Namespace) -> int:
     return memory.audit(project_dir, load_config(project_dir).memory)
 
 
+def _worktree_configure(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("action", choices=("list", "clean"))
+    parser.add_argument("--dry-run", action="store_true", help="with clean: say what would go, change nothing")
+
+
+@command("worktree", "worktrees tandem created: list, or clean those that can go (never one with your work)",
+         _worktree_configure)
+def _worktree(args: argparse.Namespace) -> int:
+    from tandem import worktrees
+    if args.action == "list":
+        lines = worktrees.list_lines()
+        print("\n".join(lines) if lines else "no worktree created by tandem")
+        return 0
+    outcomes = worktrees.clean(args.dry_run)
+    for path, outcome in outcomes:
+        print(f"{outcome:<40} {path}")
+    if not outcomes:
+        print("no worktree created by tandem")
+    return 0
+
+
 def _eco_configure(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("action", nargs="?", choices=("status", "on", "off", "auto"), default="status")
     parser.add_argument("hours", nargs="?", type=float, help="with `on`: how long (default 5)")
