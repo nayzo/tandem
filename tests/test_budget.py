@@ -233,3 +233,19 @@ def test_a_hard_budget_refuses_a_profile_without_max_tokens():
         check(cfg, cfg.profiles["review"], choice, over_budget=False)
     soft = config('[budget]\ndaily = 5.0\n[profiles.review]\nfamily = "pro"\n')
     assert any("max_tokens" in w for w in check(soft, soft.profiles["review"], choice, over_budget=False))
+
+
+def test_a_reservation_started_yesterday_does_not_count_today():
+    cfg = config('[budget]\ndaily = 2.0\n[profiles.review]\nfamily = "pro"\nmax_tokens = 100000\n')
+    choice = Choice(PRO.id, "high", "selector", PRO)  # worst case 1.0
+    other = os.getppid()  # a live delegation started before midnight
+    yesterday = time.time() - 86400
+    reserve(other, 100000, 1.5, {"started": yesterday})
+    try:
+        check(cfg, cfg.profiles["review"], choice, over_budget=False)  # 1.0 today: under 2.0
+        assert len(budget.running()) == 1  # still counted for max_parallel
+        reserve(other, 100000, 1.5, {"started": time.time()})
+        with pytest.raises(BudgetExceeded):
+            check(cfg, cfg.profiles["review"], choice, over_budget=False)
+    finally:
+        release(other)

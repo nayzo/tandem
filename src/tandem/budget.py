@@ -177,12 +177,23 @@ def running(reconcile: bool = True) -> list[dict]:
     return entries
 
 
+def _started_on(entry: dict, day: str) -> bool:
+    """A delegation's spend belongs to the day it started; one without a start time counts (the safe side)."""
+    try:
+        return datetime.fromtimestamp(float(entry["started"])).strftime("%Y%m%d-") == day
+    except (KeyError, TypeError, ValueError, OverflowError, OSError):
+        return True
+
+
 def reserved(exclude_pid: int | None = None, entries: list[dict] | None = None,
-             counted: set[str] | None = None) -> tuple[int, float]:
-    """What live delegations may still spend, except the runs whose record the spend already `counted`."""
+             counted: set[str] | None = None, day: str | None = None) -> tuple[int, float]:
+    """What live delegations may still spend, except the runs whose record the spend already `counted`, and, with
+    `day`, those started another day (their spend belongs to that day's budget)."""
     tokens, cost = 0, 0.0
     for entry in running() if entries is None else entries:
         if entry["pid"] == exclude_pid or (counted is not None and entry.get("run_dir") in counted):
+            continue
+        if day is not None and not _started_on(entry, day):
             continue
         tokens += int(entry.get("reserved_tokens", 0))
         cost += float(entry.get("reserved_cost", 0.0))
@@ -196,8 +207,9 @@ def check(config: Config, profile: Profile, choice: Choice, over_budget: bool, r
         return warnings
     # Live delegations first (dead ones become spend), then the spend: each run is counted once, as one or the other.
     entries = running(reconcile=reconcile)
-    spent_tokens, spent_cost, unknown, counted = _spent(datetime.now().strftime("%Y%m%d-"))
-    held_tokens, held_cost = reserved(exclude_pid=os.getpid(), entries=entries, counted=counted)
+    today = datetime.now().strftime("%Y%m%d-")
+    spent_tokens, spent_cost, unknown, counted = _spent(today)
+    held_tokens, held_cost = reserved(exclude_pid=os.getpid(), entries=entries, counted=counted, day=today)
     worst_tokens, worst_cost = worst_case(profile, choice.info)
     if worst_tokens is None:
         if config.hard_daily_budget:
