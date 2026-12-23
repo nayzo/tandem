@@ -7,6 +7,7 @@ the previous cache is returned and marked stale, so a short outage of the provid
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import time
@@ -62,10 +63,13 @@ def parse_family(model_id: str, pattern: str) -> tuple[str | None, tuple[int, ..
 
 
 def _per_million(value: Any) -> float | None:
+    """A price per million tokens, or None when unknown. A negative, infinite or NaN price is read as unknown: it
+    would lower the day's spend or break every budget comparison."""
     try:
-        return None if value is None else round(float(value) * 1_000_000, 6)
+        price = None if value is None else float(value) * 1_000_000
     except (TypeError, ValueError):
         return None
+    return None if price is None or not math.isfinite(price) or price < 0 else round(price, 6)
 
 
 def unreachable_message(provider: Provider, reason: str) -> str:

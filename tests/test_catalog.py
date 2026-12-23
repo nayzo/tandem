@@ -120,3 +120,9 @@ def test_litellm_metadata_forbidden_is_optional(monkeypatch):
     cfg = litellm_config(monkeypatch)
     monkeypatch.setattr(http, "get_json", fake_get({"/v1/models": "litellm_models.json", "/model/info": http.HttpError(403, "admin only")}))
     assert "vendor-6.2-pro" in fetch_catalog(cfg.provider, cfg.family_pattern, cfg.api_key()).models
+
+
+@pytest.mark.parametrize("value", [-0.000002, float("inf"), float("nan"), "-1", "inf"])
+def test_a_negative_or_infinite_price_is_read_as_unknown(value):
+    """A negative cost would lower the day's spend; an infinite or NaN one breaks every budget comparison."""
+    assert catalog._per_million(value) is None
