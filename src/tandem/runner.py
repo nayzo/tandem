@@ -226,10 +226,17 @@ def run(req: RunRequest, run_dir: Path) -> RunResult:
     live = events = stderr_log = None
 
     def log(line: str) -> None:
+        # Never raises: a full disk or a closed stdout must not stop the run from finishing and returning its record.
         stamped = clean(f"[{datetime.now().strftime('%H:%M:%S')}] {line}")
-        if live is not None and not live.closed:
-            live.write(stamped + "\n")
-        print(stamped, flush=True)
+        try:
+            if live is not None and not live.closed:
+                live.write(stamped + "\n")
+        except (OSError, ValueError):
+            pass
+        try:
+            print(stamped, flush=True)
+        except (OSError, ValueError):
+            pass
 
     def on_alarm(*_: object) -> None:
         raise _TimedOut if seen_event else _Stalled

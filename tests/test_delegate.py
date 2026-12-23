@@ -378,9 +378,22 @@ def test_resume_refused_when_the_chatgpt_account_is_unknown(setup, monkeypatch, 
     assert code == 2 and "account" in capsys.readouterr().err
 
 
+def _bounded_review(monkeypatch):
+    cfg = paths.config_dir() / "config.toml"
+    cfg.write_text(cfg.read_text().replace('[profiles.review]\nfamily = "pro"\n',
+                                           '[profiles.review]\nfamily = "pro"\nmax_tokens = 1000\n'))
+
+
+def _spent_once_gone(monkeypatch) -> int:
+    monkeypatch.setattr(budget, "_alive", lambda pid: False)
+    budget.running()  # reconciles the dead process's reservation into a record
+    return budget.spent_today()[0]
+
+
 def test_a_record_that_cannot_be_written_keeps_the_reservation(setup, monkeypatch, capsys):
     """Spend must never vanish: without meta.json the reservation stays, and counts once the process is gone."""
     repo, brief = setup
+    _bounded_review(monkeypatch)
     real = Path.write_text
 
     def full_disk(self, *args, **kwargs):
@@ -390,7 +403,23 @@ def test_a_record_that_cannot_be_written_keeps_the_reservation(setup, monkeypatc
 
     monkeypatch.setattr(Path, "write_text", full_disk)
     assert cli.main(["delegate", "--mode", "review", "--dir", str(repo), "--brief-file", str(brief)]) == 1
-    assert [entry["pid"] for entry in budget.running(reconcile=False)] == [os.getpid()]
+    monkeypatch.setattr(Path, "write_text", real)
+    assert [entry["reserved_tokens"] for entry in budget.running(reconcile=False)] == [1000]
+    assert _spent_once_gone(monkeypatch) == 1000
+
+
+def test_a_run_that_raises_keeps_the_reservation(setup, monkeypatch, capsys):
+    """An exception out of the runner does not prove nothing was spent (a full disk can fail its last log line)."""
+    repo, brief = setup
+    _bounded_review(monkeypatch)
+    from tandem import runner as runner_module
+
+    def broken(*args, **kwargs):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(runner_module, "run", broken)
+    assert cli.main(["delegate", "--mode", "review", "--dir", str(repo), "--brief-file", str(brief)]) == 1
+    assert _spent_once_gone(monkeypatch) == 1000
 
 
 def test_a_global_opencode_config_that_touches_tandems_agents_refuses_the_run(setup, capsys):

@@ -256,8 +256,8 @@ def handle(args: argparse.Namespace) -> int:
         ), run_dir)
     finally:
         # Without its record the run's spend would be counted nowhere: the reservation stays, and counts as spend
-        # once this process is gone. An exception before the run started leaves nothing to count.
-        if result is None or result.recorded:
+        # once this process is gone. An exception out of the runner proves nothing was spent, so it keeps it too.
+        if result is not None and result.recorded:
             budget.release(os.getpid())
         else:
             _err("the run's record could not be written: its reservation stays counted for today")
