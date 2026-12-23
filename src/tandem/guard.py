@@ -11,6 +11,7 @@ import os
 import signal
 import subprocess
 import sys
+import threading
 
 POLL_S = 1.0
 GRACE_S = 5.0
@@ -44,13 +45,14 @@ def main(argv: list[str]) -> int:
         return 2
     parent = int(argv[0])
     child = subprocess.Popen(argv[2:])  # stdin, stdout and stderr are inherited: tandem reads the runner directly
-    while True:
-        try:
-            return _code(child.wait(timeout=POLL_S))
-        except subprocess.TimeoutExpired:
-            if os.getppid() != parent:  # tandem is gone: this guard was handed to another parent
-                _stop_group(child)
-                return 1
+    # A thread waits for the child (Popen.wait with a timeout polls 20 times a second); this one checks tandem.
+    done = threading.Event()
+    threading.Thread(target=lambda: (child.wait(), done.set()), daemon=True).start()
+    while not done.wait(POLL_S):
+        if os.getppid() != parent:  # tandem is gone: this guard was handed to another parent
+            _stop_group(child)
+            return 1
+    return _code(child.returncode)
 
 
 if __name__ == "__main__":
