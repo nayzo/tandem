@@ -60,7 +60,7 @@ Just ask Claude:
 
 Claude decides when a task is worth delegating, prints a `tail -f` line to follow the run, then gives its verdict.
 
-| Command | |
+| Command | What it does |
 | --- | --- |
 | `/tandem:review [base]` | cross-review your branch before a pull request |
 | `/tandem:doctor` | check the setup, with a fix for each problem |
