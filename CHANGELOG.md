@@ -2,6 +2,12 @@
 
 Release notes with details: https://github.com/nayzo/tandem/releases
 
+## 0.4.4
+
+- `tandem init` escapes the values it writes: a quote or a backslash in the unreachable hint or a model id no longer
+  makes the config invalid. The config is written atomically.
+- The plugin also finds `python3.14` when `python3` is too old.
+
 ## 0.4.3
 
 - The skill's description parses as strict YAML: GitHub, and any tool that reads skills with a strict parser, rejected
