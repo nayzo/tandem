@@ -31,6 +31,10 @@ from tandem.selection import Choice
 STARTUP_TIMEOUT_S = 120  # no recognized event in this delay: the stream never started
 STOP_GRACE_S = 10
 GUARD = Path(__file__).with_name("guard.py")
+# Bounds on what the runner sends back: memory, disk and the report stay bounded whatever it prints.
+MAX_LINE = 16_000_000  # characters in one event line; a longer line is skipped, never held whole
+MAX_ANSWER = 1_000_000  # characters of answer kept for result.md (the most recent text wins)
+MAX_EVENTS = 200_000_000  # characters written to events.jsonl
 # Read-only git in review mode: no optional index refresh, no fsmonitor or hook program started by git.
 REVIEW_GIT_ENV = {
     "GIT_OPTIONAL_LOCKS": "0", "GIT_CONFIG_COUNT": "2",
@@ -230,6 +234,8 @@ def run(req: RunRequest, run_dir: Path) -> RunResult:
     recorded = False
     tokens = {"input": 0, "output": 0, "reasoning": 0, "cache_read": 0}
     texts: list[str] = []
+    answer_cut = False
+    events_written = 0
     session_id = req.session
     status = "error"
     started = time.monotonic()
@@ -249,6 +255,25 @@ def run(req: RunRequest, run_dir: Path) -> RunResult:
             print(stamped, flush=True)
         except (OSError, ValueError):
             pass
+
+    def record(event_line: str) -> None:
+        nonlocal events_written
+        if events_written > MAX_EVENTS:
+            return
+        events_written += len(event_line)
+        if events_written > MAX_EVENTS:
+            event_line = json.dumps({"tandem": f"events.jsonl reached {MAX_EVENTS} characters: later events not recorded"})
+        events.write(event_line + "\n")
+
+    def keep_answer(text: str) -> None:
+        # Cut after redaction: a key cut in half would no longer match the filter.
+        nonlocal answer_cut
+        if len(text) > MAX_ANSWER:
+            text, answer_cut = text[:MAX_ANSWER], True
+        texts.append(text)
+        while len(texts) > 1 and sum(map(len, texts)) > MAX_ANSWER:
+            texts.pop(0)
+            answer_cut = True
 
     def on_alarm(*_: object) -> None:
         raise _TimedOut if seen_event else _Stalled
@@ -278,7 +303,15 @@ def run(req: RunRequest, run_dir: Path) -> RunResult:
             threading.Thread(target=_feed, args=(proc.stdin, stdin_text), daemon=True).start()
         status = "ok"
         assert proc.stdout is not None
-        for raw in proc.stdout:
+        while True:
+            raw = proc.stdout.readline(MAX_LINE + 1)
+            if not raw:
+                break
+            if len(raw) > MAX_LINE and not raw.endswith("\n"):
+                while (rest := proc.stdout.readline(MAX_LINE)) and not rest.endswith("\n"):
+                    pass  # the rest of the line is read and dropped, a piece at a time
+                record(json.dumps({"tandem": f"line from the runner longer than {MAX_LINE} characters, not recorded"}))
+                continue
             # Redacted before anything shortens it: a key cut in half no longer matches and its start would leak.
             raw = clean(raw.strip())
             if not raw:
@@ -288,10 +321,9 @@ def run(req: RunRequest, run_dir: Path) -> RunResult:
                 event = _cleaned(json.loads(raw), clean)
             except json.JSONDecodeError:
                 # Never written raw: a cut line may hold an escaped key that no filter recognises.
-                events.write(json.dumps({"tandem": "line from the runner that is not JSON, not recorded",
-                                         "length": len(raw)}) + "\n")
+                record(json.dumps({"tandem": "line from the runner that is not JSON, not recorded", "length": len(raw)}))
                 continue
-            events.write(json.dumps(event, ensure_ascii=False) + "\n")
+            record(json.dumps(event, ensure_ascii=False))
             updates = adapter.parse(event) if isinstance(event, dict) else None
             if updates is None:
                 continue
@@ -304,7 +336,7 @@ def run(req: RunRequest, run_dir: Path) -> RunResult:
                 elif isinstance(update, Action):
                     log(update.line)
                 elif isinstance(update, Text) and update.text:
-                    texts.append(clean(update.text))
+                    keep_answer(clean(update.text))
                     log("answer: " + short(update.text, 100))
                 elif isinstance(update, Tokens):
                     metered = True
@@ -349,7 +381,8 @@ def run(req: RunRequest, run_dir: Path) -> RunResult:
         duration = round(time.monotonic() - started)
         cost = budget.estimate_cost(tokens, req.choice.info)
         try:
-            (run_dir / "result.md").write_text("\n\n".join(texts).strip() + "\n")
+            cut_note = f"[tandem: answer over {MAX_ANSWER} characters, the start was cut]\n\n" if answer_cut else ""
+            (run_dir / "result.md").write_text(cut_note + "\n\n".join(texts).strip() + "\n")
             meta.update({"status": status, "session_id": session_id, "duration_s": duration, "tokens": tokens,
                          "cost": cost})
             if adapter.usage_at_end and not metered and seen_event:

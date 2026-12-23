@@ -45,6 +45,10 @@ if mode == "pwd":
     emit({"type": "step_finish", "sessionID": "ses_pwd", "part": {"tokens": {"input": 10, "output": 5, "reasoning": 0, "cache": {"read": 0}}}})
     emit({"type": "text", "sessionID": "ses_pwd", "part": {"text": "cwd=" + os.getcwd() + "\nREADME=" + open("README").read().strip()}})
     sys.exit(0)
+if mode == "huge-line":
+    sys.stdout.write("z" * 50_000); sys.stdout.flush()  # one line with no separator for a long time
+    sys.stdout.write("\n"); sys.stdout.flush()
+    emit({"type": "text", "sessionID": "ses_fake", "part": {"text": "w" * 30_000}})
 if mode == "error":
     print("boom", file=sys.stderr); sys.exit(3)
 emit({"type": "step_start", "sessionID": "ses_fake"})

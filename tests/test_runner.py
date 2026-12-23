@@ -188,3 +188,17 @@ def test_a_line_that_is_not_json_is_never_written_raw(fake, tmp_path, monkeypatc
     events = (run_dir / "events.jsonl").read_text()
     assert "\\u" not in events and secret not in events
     assert "not JSON" in events
+
+
+def test_oversized_runner_output_stays_bounded(fake, tmp_path, monkeypatch):
+    monkeypatch.setenv("FAKE_OPENCODE", "huge-line")
+    monkeypatch.setattr(runner, "MAX_LINE", 40_000)
+    monkeypatch.setattr(runner, "MAX_ANSWER", 20_000)
+    run_dir = runner.new_run_dir("t")
+    result = runner.run(request(tmp_path), run_dir)
+    assert result.status == "ok"
+    events = (run_dir / "events.jsonl").read_text()
+    assert "z" * 40_001 not in events and "longer than" in events
+    answer = (run_dir / "result.md").read_text()
+    assert len(answer) < 25_000 and "cut" in answer
+    assert "All good." in answer
