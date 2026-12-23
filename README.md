@@ -242,7 +242,7 @@ the key). An unexpected failure prints one fixed line; `TANDEM_DEBUG=1` shows th
   it is reachable. Nothing is sent in that check.
 - **Read from your machine:** your provider key from the environment or `~/.config/tandem/.env` (of the variables in that file, only
   the key is passed to the runner, and not even that to Codex on a ChatGPT subscription; your shell environment is
-  passed as is), Claude Code's quota from its status line input, and its plugin list.
+  passed as is, except the provider key, which Codex on a ChatGPT subscription never gets), Claude Code's quota from its status line input, and its plugin list.
 - **Kept on disk**, in `~/.local/state/tandem/` (or `$XDG_STATE_HOME/tandem`; delegation folders readable by you
   only): each delegation's brief, live log, events and report, until you run `tandem runs --prune DAYS`, and its
   record (title, model, tokens, cost, paths, session id, a short fingerprint of the account), kept for costs; the model catalog cache; economy mode state. The provider key

@@ -44,7 +44,7 @@ on_missing = "fail"
 # runner = "codex"
 
 [permissions]
-review_allow = ["git blame*"]   # widens review mode: never a command that runs project code (make, npm...)
+review_allow = []   # each entry widens review mode: never a command that runs project code (make, npm...)
 review_dirs = ["~/code/neighbour-repo"]
 work_deny = ["make deploy*"]
 

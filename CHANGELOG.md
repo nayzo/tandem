@@ -8,17 +8,21 @@ Hardening from a full security review.
 
 - Run events are decoded and filtered before they are written: a provider key escaped in the JSON no longer reaches
   `events.jsonl`. The 0.4.2 fix covered the report and the live log only.
-- If a run's record cannot be written (full disk), its reservation stays and counts as today's spend instead of
-  vanishing from the budget.
+- If a run ends without its record (full disk, an error out of the runner), its reservation stays and counts as
+  today's spend instead of vanishing from the budget. The run's own log lines can no longer make it fail.
+- A runner line that is not JSON is recorded as a fixed marker, never raw.
 - OpenCode delegations refuse to start on an OpenCode older than 1.19, or when a global OpenCode config (JSON or JSONC,
   user, system, `OPENCODE_CONFIG_DIR` or `OPENCODE_CONFIG`) sets tandem's agents: OpenCode merges such settings into
-  them and could drop their permissions. `doctor` checks the same files.
+  them and could drop their permissions. A config that cannot be read refuses the run too. Paths are checked as the
+  runner sees them, comments and trailing commas are understood outside strings only, and a failing or slow
+  `opencode --version` (10 s) reads as an unknown version. `doctor` checks the same files.
 - A Codex run on a ChatGPT subscription never gets the provider key, even one exported by your shell.
-- Negative, infinite or NaN catalog prices are read as unknown. Money limits must be finite and not negative.
-  `models.allow`, `models.deny`, `fallback` and `always_attach` refuse a bare string, which used to match nothing.
+- Negative, infinite or NaN catalog prices are read as unknown, in a catalog cached by an older tandem too. Money
+  limits must be finite and not negative. `models.allow`, `models.deny`, `fallback`, `always_attach` and the
+  permission lists refuse a bare string, which used to match nothing, in your config and in project overlays.
 - The runner's stderr keeps draining whatever bytes it writes: invalid UTF-8 could block the run.
 - Docs: `review_allow` widens review mode, so never put a command that runs project code there; the example no longer
-  allows `make`.
+  allows nothing.
 
 ## 0.4.4
 
