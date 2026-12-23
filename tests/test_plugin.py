@@ -182,3 +182,9 @@ def test_frontmatter_values_parse_as_strict_yaml():
             value = value.strip()
             if value and value[0] not in "\"'":
                 assert ": " not in value and " #" not in value, f"{path.name}: {key}"
+
+
+def test_every_plugin_hook_has_a_short_timeout():
+    hooks = json.loads((ROOT / "hooks" / "hooks.json").read_text())["hooks"]
+    timeouts = [h.get("timeout") for entries in hooks.values() for e in entries for h in e["hooks"]]
+    assert timeouts and all(isinstance(t, int) and 0 < t <= 15 for t in timeouts)

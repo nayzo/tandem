@@ -65,6 +65,7 @@ def test_init_is_idempotent(provider, isolated_home):
     run_init("--hooks")
     data = json.loads((Path(isolated_home) / ".claude/settings.json").read_text())
     assert len(data["hooks"]["SessionStart"]) == 1 and len(data["hooks"]["UserPromptSubmit"]) == 1
+    assert all(0 < h["timeout"] <= 15 for entries in data["hooks"].values() for e in entries for h in e["hooks"])
 
 
 def test_uninstall_removes_only_recorded_items(provider, isolated_home):

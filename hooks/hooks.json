@@ -6,7 +6,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/tandem\" hook session-start"
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/tandem\" hook session-start",
+            "timeout": 10
           }
         ]
       }
@@ -16,7 +17,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/tandem\" hook prompt-submit"
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/tandem\" hook prompt-submit",
+            "timeout": 5
           }
         ]
       }

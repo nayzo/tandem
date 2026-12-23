@@ -419,6 +419,9 @@ def init_leftovers() -> list[str]:
     return found
 
 
+HOOK_TIMEOUTS = {"SessionStart": 10, "UserPromptSubmit": 5}  # same values as the plugin's hooks/hooks.json
+
+
 @_transaction
 def install_hooks(record: dict, statusline: bool = True) -> list[str]:
     """The status line (unless statusline=False) and the two economy hooks; never in plugin mode (the plugin has them)."""
@@ -430,11 +433,13 @@ def install_hooks(record: dict, statusline: bool = True) -> list[str]:
     if statusline:
         messages += _set_statusline(settings, record)
     hooks = settings.setdefault("hooks", {})
-    for event, name in (("SessionStart", "session-start"), ("UserPromptSubmit", "prompt-submit")):
+    # Short timeouts (seconds): a stuck hook (a held lock, a slow disk) never delays the session for long.
+    for event, name, timeout in (("SessionStart", "session-start", HOOK_TIMEOUTS["SessionStart"]),
+                                 ("UserPromptSubmit", "prompt-submit", HOOK_TIMEOUTS["UserPromptSubmit"])):
         entries = hooks.setdefault(event, [])
         command = hook_command(name)
         if not any(is_tandem(h.get("command", "")) for e in entries for h in e.get("hooks", [])):
-            entries.append({"hooks": [{"type": "command", "command": command}]})
+            entries.append({"hooks": [{"type": "command", "command": command, "timeout": timeout}]})
             changes["added"].append({"event": event, "command": command})
             messages.append(f"{event} hook installed")
     _write_settings(settings_file, settings)
