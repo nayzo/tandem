@@ -2,6 +2,11 @@
 
 Release notes with details: https://github.com/nayzo/tandem/releases
 
+## 0.4.3
+
+- The skill's description parses as strict YAML: GitHub, and any tool that reads skills with a strict parser, rejected
+  it. A test now checks the frontmatter of the skill and of every command.
+
 ## 0.4.2
 
 Hardening before a wider release, no new feature.

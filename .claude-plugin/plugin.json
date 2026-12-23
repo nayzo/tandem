@@ -1,6 +1,6 @@
 {
   "name": "tandem",
-  "version": "0.4.2",
+  "version": "0.4.3",
   "description": "Let Claude Code orchestrate and delegate bounded tasks to other models through OpenCode or Codex CLI, within budgets you set.",
   "author": {
     "name": "nayzo"
