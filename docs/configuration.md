@@ -164,7 +164,7 @@ max_tokens = 400000
 
 | Key | Meaning |
 | --- | --- |
-| `review_allow` | extra shell commands allowed in review mode (the base denies still win) |
+| `review_allow` | extra shell commands allowed in review mode (the base denies still win). It widens review mode: never add a command that runs project code (`make`, `npm run`...) |
 | `review_dirs` | extra directories review mode may read, e.g. a neighbouring repository |
 | `work_deny` | extra shell commands denied in work mode |
 

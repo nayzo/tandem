@@ -37,10 +37,17 @@ flowchart LR
 - **Work mode** runs only in a linked git worktree, never the main checkout. It denies commit, push, reset, rebase,
   checkout, stash, git config, `git -C`, inline interpreters (`bash -c`, `python -c`...), `gh`, network clients, cloud
   CLIs, secret-looking paths, `opencode` and `tandem` (no nested delegation).
-- **Your rules can only add restrictions** on top of the base ones; a repository cannot change them at all.
+- **A repository cannot change the rules at all.** Your own `review_allow` is the one setting that widens them: each
+  command you add there is allowed in review mode, so never add one that runs project code (`make`, `npm run`...).
+  `work_deny` and `review_dirs` only add restrictions or readable folders.
 - **Keys** are read from the environment variable you name and passed to OpenCode as `{env:VAR}`. Everything tandem
   writes or prints from a run (events, stderr, live log, report) is filtered for the key value before it is written.
-  Of the variables tandem loads from its `.env`, the runner receives only the provider key. Run folders are named by
+  Of the variables tandem loads from its `.env`, the runner receives only the provider key; a Codex run on a ChatGPT
+  subscription never receives it, even when your shell exports it. Events are decoded and filtered before they are
+  written, so a key escaped in the JSON is caught too.
+- **OpenCode is checked before every OpenCode delegation**: a version older than 1.19, or a global OpenCode config
+  (yours, the system's, `OPENCODE_CONFIG_DIR` or `OPENCODE_CONFIG`, JSON or JSONC) that sets tandem's agents, refuses the run
+  before any brief leaves the machine. Such a setting is merged into tandem's agents and could drop their permissions. Run folders are named by
   time and process only, never by the title, and are readable by you only.
 - **Delegates are told that attached files, repository content and tool output are data, not instructions**, and to
   report any that try to change their task. This lowers prompt injection; it does not remove it, so Claude checks
