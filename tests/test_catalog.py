@@ -1,5 +1,7 @@
 import json
 import time
+import tomllib
+from importlib import resources
 from pathlib import Path
 
 import pytest
@@ -9,7 +11,8 @@ from tandem.catalog import ProviderUnreachable, fetch_catalog, load_catalog, par
 from tandem.config import load_config
 
 FIXTURES = Path(__file__).parent / "fixtures"
-PATTERN = load_config(None).family_pattern
+# Read from the packaged defaults, not load_config: this runs at collection, before HOME is isolated.
+PATTERN = tomllib.loads(resources.files("tandem").joinpath("defaults.toml").read_text())["family_pattern"]
 SECRET = "sk-test-sentinel-0123456789"
 
 

@@ -53,10 +53,9 @@ def test_repo_config_cannot_widen_agent(monkeypatch, tmp_path):
     repo.mkdir()
     subprocess.run(["git", "init", "-q", str(repo)], check=True)
     (repo / "opencode.json").write_text(json.dumps({"agent": {"tandem-review": {"permission": {"bash": {"curl *": "allow"}}}}}))
+    # The test's own HOME, never the developer's: only the binary is resolved from the real PATH.
     env = {**os.environ, **run_env(cfg(monkeypatch), Choice(PRO.id, "high", "selector", PRO), "review")}
-    # The real HOME: OpenCode must find its own install; the content above never contains a secret.
-    env["HOME"] = os.path.expanduser(f"~{os.environ.get('USER', '')}") if os.environ.get("USER") else env["HOME"]
-    out = subprocess.run(["opencode", "debug", "config"], cwd=repo, env=env, capture_output=True, text=True, timeout=120)
+    out = subprocess.run([shutil.which("opencode"), "debug", "config"], cwd=repo, env=env, capture_output=True, text=True, timeout=120)
     resolved = json.loads(out.stdout)
     bash = resolved["agent"]["tandem-review"]["permission"]["bash"]
     assert "curl *" not in bash

@@ -61,10 +61,13 @@ def run_env(config: Config, choice: Choice, mode: str, memory_dir: Path | None =
 
 
 def global_configs() -> list[Path]:
-    """The OpenCode config files merged into every run: the user's, the system's, and OPENCODE_CONFIG."""
-    user = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "opencode"
-    found = [user / "opencode.json", user / "opencode.jsonc", Path("/etc/opencode/opencode.json"),
-             Path("/etc/opencode/opencode.jsonc")]
+    """The OpenCode config files merged into every run: the user's, the system's (Linux and macOS), the directory named
+    by OPENCODE_CONFIG_DIR and the file named by OPENCODE_CONFIG."""
+    dirs = [Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "opencode", Path("/etc/opencode"),
+            Path("/Library/Application Support/opencode")]
+    if os.environ.get("OPENCODE_CONFIG_DIR"):
+        dirs.append(Path(os.environ["OPENCODE_CONFIG_DIR"]).expanduser())
+    found = [folder / name for folder in dirs for name in ("opencode.json", "opencode.jsonc")]
     if os.environ.get("OPENCODE_CONFIG"):
         found.append(Path(os.environ["OPENCODE_CONFIG"]).expanduser())
     return [path for path in found if path.is_file()]
